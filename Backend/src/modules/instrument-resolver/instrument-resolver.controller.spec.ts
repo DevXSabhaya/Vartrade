@@ -7,6 +7,8 @@ import type { InstrumentResolverService } from './instrument-resolver.service';
 import { ResolvedInstrument } from './resolved-instrument.vo';
 import { InstrumentResolverController } from './instrument-resolver.controller';
 
+const TEST_USER = { userId: 'user-1', email: 'user1@example.com' };
+
 function buildController(options: {
   resolverService?: Partial<
     Pick<InstrumentResolverService, 'resolve' | 'resolveExpiries'>
@@ -68,7 +70,9 @@ describe('InstrumentResolverController', () => {
         resolverService: { resolve: jest.fn().mockReturnValue(resolved) },
       });
 
-      const body = controller.resolve({ query: 'BANKNIFTY 56800 CE' });
+      const body = controller.resolve(TEST_USER, {
+        query: 'BANKNIFTY 56800 CE',
+      });
 
       expect(body).toEqual({
         underlying: 'BANKNIFTY',
@@ -89,7 +93,7 @@ describe('InstrumentResolverController', () => {
       const resolve = jest.fn().mockReturnValue(buildResolvedInstrument());
       const controller = buildController({ resolverService: { resolve } });
 
-      controller.resolve({
+      controller.resolve(TEST_USER, {
         query: 'BANKNIFTY 56800 CE',
         expiry: '2026-01-29',
       });
@@ -104,7 +108,7 @@ describe('InstrumentResolverController', () => {
       const resolve = jest.fn().mockReturnValue(buildResolvedInstrument());
       const controller = buildController({ resolverService: { resolve } });
 
-      controller.resolve({ query: 'BANKNIFTY 56800 CE' });
+      controller.resolve(TEST_USER, { query: 'BANKNIFTY 56800 CE' });
 
       expect(resolve).toHaveBeenCalledWith('BANKNIFTY 56800 CE', undefined);
     });
@@ -143,7 +147,9 @@ describe('InstrumentResolverController', () => {
         },
       });
 
-      const results = controller.expiries({ query: 'BANKNIFTY 56800 CE' });
+      const results = controller.expiries(TEST_USER, {
+        query: 'BANKNIFTY 56800 CE',
+      });
 
       expect(results).toHaveLength(2);
       expect(results[0]).toEqual(

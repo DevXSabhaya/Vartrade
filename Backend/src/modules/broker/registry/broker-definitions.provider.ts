@@ -34,6 +34,8 @@ function buildPlaceholderDefinition(
       capabilities: [],
       featureFlags: NO_FEATURE_FLAGS,
       isImplemented: false,
+      credentialFields: [],
+      connectionInstructions: [],
     },
     auth: new PlaceholderBrokerAuth(displayName),
     executor: new PlaceholderBrokerExecutor(displayName),
@@ -60,6 +62,31 @@ function buildDhanDefinition(
         supportsMarketData: true,
       },
       isImplemented: true,
+      credentialFields: [
+        {
+          key: 'clientId',
+          label: 'Client ID',
+          type: 'text',
+          placeholder: 'e.g. 1000000132',
+          helpText:
+            'Your DhanHQ trading account’s Client ID, shown on your Dhan profile page.',
+        },
+        {
+          key: 'accessToken',
+          label: 'Access token',
+          type: 'password',
+          placeholder: 'Paste the token generated in the Dhan console',
+          helpText:
+            'Generated in the Dhan web console under My Profile → Access DhanHQ APIs. Valid for 24 hours; this app renews it automatically while connected. Stored encrypted and never shown again after saving.',
+        },
+      ],
+      connectionInstructions: [
+        'Log in to web.dhan.co and open My Profile.',
+        'Open the "Access DhanHQ APIs" section.',
+        'Copy your Client ID.',
+        'Generate a new access token and copy it — it is shown only once.',
+        'Enter both values below and click Save.',
+      ],
     },
     auth: brokerAuth,
     executor: dhanExecutor,

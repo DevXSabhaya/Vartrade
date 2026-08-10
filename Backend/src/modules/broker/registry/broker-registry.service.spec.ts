@@ -20,6 +20,8 @@ function definition(
       capabilities: [],
       featureFlags: NO_FEATURE_FLAGS,
       isImplemented,
+      credentialFields: [],
+      connectionInstructions: [],
     },
     auth: new PlaceholderBrokerAuth(displayName),
     executor: new PlaceholderBrokerExecutor(displayName),

@@ -1,5 +1,7 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Logger, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '@modules/auth/guards/jwt-auth.guard';
+import { CurrentUser } from '@modules/auth/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '@modules/auth/models/authenticated-user.model';
 import { InstrumentMasterService } from '@modules/instrument-master/instrument-master.service';
 import type { Instrument } from '@modules/instrument-master/entities/instrument.entity';
 import { MarketDataService } from '@modules/market-data/market-data.service';
@@ -86,6 +88,8 @@ function toSearchResult(instrument: Instrument): InstrumentSearchResultBody {
 @Controller('instruments')
 @UseGuards(JwtAuthGuard)
 export class InstrumentResolverController {
+  private readonly logger = new Logger(InstrumentResolverController.name);
+
   constructor(
     private readonly resolverService: InstrumentResolverService,
     private readonly instrumentMasterService: InstrumentMasterService,
@@ -94,11 +98,22 @@ export class InstrumentResolverController {
 
   @Get('resolve')
   resolve(
+    @CurrentUser() user: AuthenticatedUser,
     @Query() dto: ResolveInstrumentQueryDto,
   ): ResolvedInstrumentResponseBody {
     const resolved = this.resolverService.resolve(
       dto.query,
       dto.expiry ? new Date(dto.expiry) : undefined,
+    );
+    this.logger.log(
+      JSON.stringify({
+        event: 'instrument.resolved',
+        userId: user.userId,
+        query: dto.query,
+        instrumentToken: resolved.instrumentToken,
+        exchange: resolved.exchange,
+        timestamp: new Date().toISOString(),
+      }),
     );
     return this.toResponseBody(resolved);
   }
@@ -113,9 +128,21 @@ export class InstrumentResolverController {
    */
   @Get('expiries')
   expiries(
+    @CurrentUser() user: AuthenticatedUser,
     @Query() dto: ResolveInstrumentQueryDto,
   ): ExpiryChoiceResponseBody[] {
-    return this.resolverService.resolveExpiries(dto.query).map((resolved) => {
+    const choices = this.resolverService.resolveExpiries(dto.query);
+    this.logger.log(
+      JSON.stringify({
+        event: 'instrument.expiries_resolved',
+        userId: user.userId,
+        query: dto.query,
+        choiceCount: choices.length,
+        instrumentTokens: choices.map((c) => c.instrumentToken),
+        timestamp: new Date().toISOString(),
+      }),
+    );
+    return choices.map((resolved) => {
       const lastTick = this.marketDataService.getLastTick(
         resolved.instrumentToken,
       );

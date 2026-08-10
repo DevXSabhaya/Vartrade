@@ -18,6 +18,11 @@ const DHAN_METADATA = {
     supportsMarketData: true,
   },
   isImplemented: true,
+  credentialFields: [
+    { key: 'clientId', label: 'Client ID', type: 'text' as const },
+    { key: 'accessToken', label: 'Access token', type: 'password' as const },
+  ],
+  connectionInstructions: ['Open your Dhan profile.', 'Copy your Client ID and access token.'],
 }
 
 const ANGEL_ONE_METADATA = {
@@ -31,6 +36,8 @@ const ANGEL_ONE_METADATA = {
     supportsMarketData: false,
   },
   isImplemented: false,
+  credentialFields: [],
+  connectionInstructions: [],
 }
 
 describe('BrokerManager page', () => {
@@ -88,7 +95,7 @@ describe('BrokerManager page', () => {
     renderWithProviders(<BrokerManager />, { initialEntries: ['/app/brokers'] })
 
     await user.click(await screen.findByRole('button', { name: 'Add broker' }))
-    await screen.findByText('Choose which broker this account is for. You can save accounts for any broker on the list — only implemented brokers can actually be activated for trading.', { exact: false })
+    await screen.findByText('Choose which broker this account is for.', { exact: false })
 
     await user.selectOptions(screen.getByLabelText('Broker'), 'DHAN')
     await user.click(screen.getByRole('button', { name: 'Next' }))
@@ -99,12 +106,27 @@ describe('BrokerManager page', () => {
 
     await waitFor(() => {
       expect(brokerService.addAccount).toHaveBeenCalledWith(
-        expect.objectContaining({ brokerId: 'DHAN', clientId: 'CLIENT1', accessToken: 'TOKEN1' }),
+        expect.objectContaining({
+          brokerId: 'DHAN',
+          credentials: { clientId: 'CLIENT1', accessToken: 'TOKEN1' },
+        }),
       )
     })
   })
 
-  it('shows a not-implemented broker as saveable but never activatable', async () => {
+  it('never offers a not-yet-implemented broker in the add-broker flow', async () => {
+    vi.mocked(brokerService.listAccounts).mockResolvedValue([])
+
+    const user = userEvent.setup()
+    renderWithProviders(<BrokerManager />, { initialEntries: ['/app/brokers'] })
+
+    await user.click(await screen.findByRole('button', { name: 'Add broker' }))
+
+    expect(screen.getByRole('option', { name: 'Dhan' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /Angel One/ })).not.toBeInTheDocument()
+  })
+
+  it('shows a not-implemented broker in the saved list as saveable but never activatable', async () => {
     vi.mocked(brokerService.listAccounts).mockResolvedValue([
       {
         accountId: 'acc-2',

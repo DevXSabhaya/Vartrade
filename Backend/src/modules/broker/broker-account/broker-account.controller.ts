@@ -13,6 +13,7 @@ import type { AuthenticatedUser } from '@modules/auth/models/authenticated-user.
 import { BrokerFactory } from '../registry/broker-factory.service';
 import type { BrokerMetadata } from '../registry/models/broker-metadata.model';
 import { BrokerAccountService } from './broker-account.service';
+import type { BrokerAccountSummaryResponse } from './broker-account.service';
 import { AddBrokerAccountDto } from './dto/add-broker-account.dto';
 import type { BrokerAccount } from './models/broker-account.model';
 import type { BrokerStatus } from '../registry/models/broker-status.enum';
@@ -52,7 +53,7 @@ export class BrokerAccountController {
       user.userId,
       dto.brokerId,
       dto.displayName,
-      { clientId: dto.clientId, accessToken: dto.accessToken },
+      dto.credentials,
     );
     return this.toResponse(account);
   }
@@ -77,6 +78,16 @@ export class BrokerAccountController {
       accountId,
     );
     return this.toResponse(account);
+  }
+
+  /** Real broker account summary for one of the caller's own saved accounts — never another user's, never a fabricated value. */
+  @UseGuards(JwtAuthGuard)
+  @Get('broker-accounts/:id/summary')
+  async getAccountSummary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') accountId: string,
+  ): Promise<BrokerAccountSummaryResponse> {
+    return this.accountService.getAccountSummary(user.userId, accountId);
   }
 
   @UseGuards(JwtAuthGuard)

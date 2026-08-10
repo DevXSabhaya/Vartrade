@@ -210,6 +210,17 @@ export class RealtimeGateway
         ),
         `ws:${client.id}`,
       )
+      .then(() => {
+        this.logger.log(
+          JSON.stringify({
+            event: 'market_data.subscribed',
+            userId: this.userIdOf(client),
+            instrumentToken: payload.instrumentToken,
+            exchange: payload.exchange,
+            timestamp: new Date().toISOString(),
+          }),
+        );
+      })
       .catch((error: unknown) => {
         this.logger.warn(
           `Failed to subscribe socket ${client.id} to ${payload.instrumentToken}: ${String(error)}`,
@@ -247,6 +258,16 @@ export class RealtimeGateway
     await client.leave(`instrument:${payload.instrumentToken}`);
     await this.marketDataService
       .unsubscribeInstrument(payload.instrumentToken, `ws:${client.id}`)
+      .then(() => {
+        this.logger.log(
+          JSON.stringify({
+            event: 'market_data.unsubscribed',
+            userId: this.isAuthenticated(client) ? this.userIdOf(client) : null,
+            instrumentToken: payload.instrumentToken,
+            timestamp: new Date().toISOString(),
+          }),
+        );
+      })
       .catch(() => undefined);
     this.socketInstrumentSubscriptions
       .get(client.id)

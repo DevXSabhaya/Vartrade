@@ -1,5 +1,6 @@
 import type { IEventBus } from '@core/event-bus/event-bus.interface';
 import type { BrokerSessionManager } from '@modules/broker/broker-auth/broker-session-manager';
+import type { DhanAccountService } from '@modules/broker/broker-auth/dhan-account.service';
 import { BrokerRegistry } from '../registry/broker-registry.service';
 import { BrokerId } from '../registry/models/broker-id.enum';
 import { NO_FEATURE_FLAGS } from '../registry/models/broker-feature-flags.model';
@@ -20,6 +21,8 @@ function definition(id: BrokerId, isImplemented: boolean): BrokerDefinition {
       capabilities: [],
       featureFlags: NO_FEATURE_FLAGS,
       isImplemented,
+      credentialFields: [],
+      connectionInstructions: [],
     },
     auth: new PlaceholderBrokerAuth(id),
     executor: new PlaceholderBrokerExecutor(id),
@@ -45,7 +48,13 @@ describe('BrokerAccountService', () => {
   let repository: jest.Mocked<IBrokerAccountRepository>;
   let registry: BrokerRegistry;
   let sessionManager: jest.Mocked<
-    Pick<BrokerSessionManager, 'reconnectWithToken' | 'logout' | 'getAuthState'>
+    Pick<
+      BrokerSessionManager,
+      'reconnectWithToken' | 'logout' | 'getAuthState' | 'ensureSession'
+    >
+  >;
+  let dhanAccountService: jest.Mocked<
+    Pick<DhanAccountService, 'getAccountSummary'>
   >;
   let eventBus: jest.Mocked<IEventBus>;
   let service: BrokerAccountService;
@@ -69,6 +78,10 @@ describe('BrokerAccountService', () => {
       reconnectWithToken: jest.fn(),
       logout: jest.fn().mockResolvedValue(undefined),
       getAuthState: jest.fn().mockReturnValue('DISCONNECTED'),
+      ensureSession: jest.fn(),
+    };
+    dhanAccountService = {
+      getAccountSummary: jest.fn(),
     };
     eventBus = {
       publish: jest.fn(),
@@ -79,6 +92,7 @@ describe('BrokerAccountService', () => {
       repository,
       registry,
       sessionManager as unknown as BrokerSessionManager,
+      dhanAccountService as unknown as DhanAccountService,
       eventBus,
     );
   });
@@ -107,6 +121,61 @@ describe('BrokerAccountService', () => {
           accessToken: 'T1',
         }),
       ).resolves.toBeDefined();
+    });
+
+    describe('with a broker that declares credentialFields', () => {
+      let registryWithFields: BrokerRegistry;
+      let serviceWithFields: BrokerAccountService;
+
+      beforeEach(() => {
+        const dhanDef = definition(BrokerId.DHAN, true);
+        registryWithFields = new BrokerRegistry([
+          {
+            ...dhanDef,
+            metadata: {
+              ...dhanDef.metadata,
+              credentialFields: [
+                { key: 'clientId', label: 'Client ID', type: 'text' },
+                { key: 'accessToken', label: 'Access token', type: 'password' },
+              ],
+            },
+          },
+        ]);
+        serviceWithFields = new BrokerAccountService(
+          repository,
+          registryWithFields,
+          sessionManager as unknown as BrokerSessionManager,
+          dhanAccountService as unknown as DhanAccountService,
+          eventBus,
+        );
+      });
+
+      it('rejects credentials missing a declared required field', async () => {
+        await expect(
+          serviceWithFields.addAccount('user-1', BrokerId.DHAN, 'My Dhan', {
+            clientId: 'C1',
+          }),
+        ).rejects.toThrow(/accessToken/);
+      });
+
+      it('rejects an unknown credential field not declared by this broker', async () => {
+        await expect(
+          serviceWithFields.addAccount('user-1', BrokerId.DHAN, 'My Dhan', {
+            clientId: 'C1',
+            accessToken: 'T1',
+            apiSecret: 'unexpected',
+          }),
+        ).rejects.toThrow(/apiSecret/);
+      });
+
+      it('accepts credentials matching exactly the declared fields', async () => {
+        await expect(
+          serviceWithFields.addAccount('user-1', BrokerId.DHAN, 'My Dhan', {
+            clientId: 'C1',
+            accessToken: 'T1',
+          }),
+        ).resolves.toBeDefined();
+      });
     });
   });
 
@@ -231,6 +300,75 @@ describe('BrokerAccountService', () => {
 
       expect(sessionManager.logout).not.toHaveBeenCalled();
       expect(repository.delete).toHaveBeenCalledWith('user-1', 'acc-1');
+    });
+  });
+
+  describe('getAccountSummary', () => {
+    it('throws BrokerAccountNotFoundException for an account belonging to another user — never leaks user B data to user A', async () => {
+      repository.findById.mockResolvedValue(null);
+
+      await expect(
+        service.getAccountSummary('user-A', 'acc-belongs-to-user-B'),
+      ).rejects.toThrow(BrokerAccountNotFoundException);
+      expect(repository.findById).toHaveBeenCalledWith(
+        'user-A',
+        'acc-belongs-to-user-B',
+      );
+      expect(sessionManager.ensureSession).not.toHaveBeenCalled();
+    });
+
+    it('returns supported: false with every field null for a broker with no summary adapter, never a fake zero', async () => {
+      repository.findById.mockResolvedValue(
+        account({ brokerId: BrokerId.ANGEL_ONE }),
+      );
+
+      const result = await service.getAccountSummary('user-1', 'acc-1');
+
+      expect(result.supported).toBe(false);
+      expect(result.availableBalance).toBeNull();
+      expect(result.usedMargin).toBeNull();
+      expect(result.availableMargin).toBeNull();
+      expect(result.todaysRealizedPnl).toBeNull();
+      expect(result.unrealizedPnl).toBeNull();
+      expect(sessionManager.ensureSession).not.toHaveBeenCalled();
+      expect(dhanAccountService.getAccountSummary).not.toHaveBeenCalled();
+    });
+
+    it('surfaces a session-expired error rather than returning a fabricated summary', async () => {
+      repository.findById.mockResolvedValue(account({ isActive: true }));
+      sessionManager.ensureSession.mockRejectedValue(
+        new Error('No active broker session exists for this account.'),
+      );
+
+      await expect(
+        service.getAccountSummary('user-1', 'acc-1'),
+      ).rejects.toThrow('No active broker session exists');
+      expect(dhanAccountService.getAccountSummary).not.toHaveBeenCalled();
+    });
+
+    it('returns the real Dhan summary, tagged supported and with a fetch timestamp, for a connected Dhan account', async () => {
+      repository.findById.mockResolvedValue(account({ isActive: true }));
+      sessionManager.getAuthState.mockReturnValue('AUTHENTICATED');
+      sessionManager.ensureSession.mockResolvedValue(
+        {} as unknown as Awaited<
+          ReturnType<BrokerSessionManager['ensureSession']>
+        >,
+      );
+      dhanAccountService.getAccountSummary.mockResolvedValue({
+        availableBalance: 50000,
+        usedMargin: 10000,
+        availableMargin: 40000,
+        todaysRealizedPnl: 250,
+        unrealizedPnl: -75,
+      });
+
+      const result = await service.getAccountSummary('user-1', 'acc-1');
+
+      expect(result.supported).toBe(true);
+      expect(result.connectionStatus).toBe('CONNECTED');
+      expect(result.availableBalance).toBe(50000);
+      expect(result.todaysRealizedPnl).toBe(250);
+      expect(result.lastUpdatedAt).toBeInstanceOf(Date);
     });
   });
 

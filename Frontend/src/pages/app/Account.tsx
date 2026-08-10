@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Seo } from '@/components/seo/Seo'
 import { Card, CardHeading } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -67,6 +67,7 @@ function TradingModeCard() {
   const setTradingMode = useSetTradingMode()
   const selectBroker = useSelectBroker()
   const toast = useToast()
+  const navigate = useNavigate()
   const [pendingTarget, setPendingTarget] = useState<TradingMode | null>(null)
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null)
   const [isChangeBrokerOpen, setIsChangeBrokerOpen] = useState(false)
@@ -77,7 +78,8 @@ function TradingModeCard() {
 
   function startSwitch(target: TradingMode) {
     if (target === 'LIVE' && accounts.length === 0) {
-      toast.show('You need to connect a broker before enabling Live Trading.', 'error')
+      toast.show('Connect a broker account before enabling Live Trading.', 'error')
+      navigate('/app/brokers')
       return
     }
     setSelectedAccountId(target === 'LIVE' ? (accounts[0]?.accountId ?? null) : null)

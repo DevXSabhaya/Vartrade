@@ -3,4 +3,4 @@ Allow: /
 Disallow: /app/
 Disallow: /app
 
-Sitemap: https://vertrade.app/sitemap.xml
+Sitemap: https://vertrade-omega.vercel.app/sitemap.xml

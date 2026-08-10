@@ -37,7 +37,9 @@ export function PublicFooter() {
     <footer className="border-t border-ink-200 bg-ink-50">
       <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 sm:px-6 md:grid-cols-4">
         <div>
-          <p className="text-lg font-bold text-ink-900">{branding.name}</p>
+          <Link to="/" className="text-lg font-bold text-ink-900">
+            {branding.name}
+          </Link>
           <p className="mt-2 max-w-xs text-sm text-ink-500">{branding.shortDescription}</p>
         </div>
         {columns.map((column) => (

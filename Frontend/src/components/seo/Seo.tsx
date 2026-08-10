@@ -6,7 +6,8 @@ interface SeoProps {
   readonly description: string
   readonly path: string
   readonly noIndex?: boolean
-  readonly structuredData?: Record<string, unknown>
+  /** A single JSON-LD node, or an array when a page genuinely needs more than one (e.g. Article + BreadcrumbList) — rendered as one JSON-LD array in a single script tag, never as duplicate script tags. */
+  readonly structuredData?: Record<string, unknown> | Record<string, unknown>[]
 }
 
 /** Every public page renders this once — the single place page metadata is assembled, so titles/descriptions/canonicals/OG tags stay consistent without copy-pasting `<Helmet>` blocks everywhere. */

@@ -12,8 +12,8 @@ export const branding = {
     'Vertrade is a free paper trading simulator for stocks and options — practice with virtual money and realistic order, risk, and P&L mechanics.',
   longDescription:
     'Vertrade lets you practice trading stocks and options with a virtual balance, real order and risk-management mechanics, stop-loss and target management, and full trade history — with zero real-money risk.',
-  domain: 'vertrade.app',
-  url: 'https://vertrade.app',
+  domain: 'vertrade-omega.vercel.app',
+  url: 'https://vertrade-omega.vercel.app',
   supportEmail: 'support@vertrade.app',
   twitterHandle: '@vertradeapp',
   socialImage: '/og-image.png',

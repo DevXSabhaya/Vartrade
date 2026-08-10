@@ -78,7 +78,7 @@ export default function Home() {
         <Container className="grid items-center gap-10 md:grid-cols-2">
           <div>
             <h1 className="text-4xl font-extrabold tracking-tight text-ink-900 sm:text-5xl">
-              Practice trading. <span className="text-brand-600">Master the markets.</span>
+              {branding.name} — <span className="text-brand-600">Free Paper Trading Simulator</span>
             </h1>
             <p className="mt-5 max-w-lg text-lg text-ink-600">
               {branding.name} is a free paper trading simulator for stocks and options. Trade with a

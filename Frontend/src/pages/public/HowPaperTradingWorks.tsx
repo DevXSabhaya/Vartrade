@@ -1,7 +1,13 @@
+import { Link } from 'react-router-dom'
 import { Seo } from '@/components/seo/Seo'
 import { Container } from '@/components/marketing/Container'
 import { CtaBanner } from '@/components/marketing/CtaBanner'
 import { branding } from '@/config/branding'
+
+const PAGE_TITLE = 'How Paper Trading Works — Step-by-Step Guide'
+const PAGE_DESCRIPTION =
+  'A clear, step-by-step explanation of how paper trading works on a virtual balance: order placement, risk checks, simulated execution, position management, and trade history.'
+const PAGE_PATH = '/how-paper-trading-works'
 
 const sections = [
   {
@@ -34,13 +40,43 @@ export default function HowPaperTradingWorks() {
   return (
     <>
       <Seo
-        title="How Paper Trading Works — Step-by-Step Guide"
-        description="A clear, step-by-step explanation of how paper trading works on a virtual balance: order placement, risk checks, simulated execution, position management, and trade history."
-        path="/how-paper-trading-works"
+        title={PAGE_TITLE}
+        description={PAGE_DESCRIPTION}
+        path={PAGE_PATH}
+        structuredData={[
+          {
+            '@context': 'https://schema.org',
+            '@type': 'Article',
+            headline: PAGE_TITLE,
+            description: PAGE_DESCRIPTION,
+            author: { '@type': 'Organization', name: branding.name },
+            publisher: { '@type': 'Organization', name: branding.name, url: branding.url },
+            mainEntityOfPage: { '@type': 'WebPage', '@id': `${branding.url}${PAGE_PATH}` },
+          },
+          {
+            '@context': 'https://schema.org',
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: branding.name, item: `${branding.url}/` },
+              {
+                '@type': 'ListItem',
+                position: 2,
+                name: PAGE_TITLE,
+                item: `${branding.url}${PAGE_PATH}`,
+              },
+            ],
+          },
+        ]}
       />
 
       <Container className="py-16 sm:py-20">
-        <h1 className="text-4xl font-extrabold text-ink-900">How Paper Trading Works</h1>
+        <p className="text-sm">
+          <Link to="/" className="font-medium text-brand-600 hover:text-brand-700">
+            {branding.name}
+          </Link>
+          <span className="text-ink-400"> / How Paper Trading Works</span>
+        </p>
+        <h1 className="mt-4 text-4xl font-extrabold text-ink-900">How Paper Trading Works</h1>
         <p className="mt-4 max-w-2xl text-lg text-ink-600">
           From registration to a closed, reviewed trade — here's exactly what happens at every
           step of a {branding.name} paper trade.

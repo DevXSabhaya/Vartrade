@@ -1,6 +1,7 @@
 import {
   Inject,
   Injectable,
+  Logger,
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
@@ -46,6 +47,7 @@ import {
  */
 @Injectable()
 export class MarketDataService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(MarketDataService.name);
   private connectionState = MarketDataConnectionState.DISCONNECTED;
   private lastHeartbeatAt: Date | null = null;
   private lastTickReceivedAt: Date | null = null;
@@ -166,9 +168,22 @@ export class MarketDataService implements OnModuleInit, OnModuleDestroy {
   }
 
   private handleTick(tick: Tick): void {
+    const isFirstTickForInstrument = !this.lastTickByInstrument.has(
+      tick.instrumentToken,
+    );
     this.lastTickReceivedAt = this.clock.now();
     this.lastTickTimestamp = tick.timestamp;
     this.lastTickByInstrument.set(tick.instrumentToken, tick);
+    if (isFirstTickForInstrument) {
+      this.logger.log(
+        JSON.stringify({
+          event: 'market_data.first_tick',
+          instrumentToken: tick.instrumentToken,
+          exchange: tick.exchange,
+          timestamp: tick.timestamp.toISOString(),
+        }),
+      );
+    }
     this.eventBus.publish(
       new MarketPriceUpdatedEvent(tick.instrumentToken, tick.lastPrice),
     );

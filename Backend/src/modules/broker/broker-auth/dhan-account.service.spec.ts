@@ -103,4 +103,99 @@ describe('DhanAccountService', () => {
       }),
     );
   });
+
+  describe('getPositionsPnl', () => {
+    it('sums realizedProfit/unrealizedProfit across every returned position', async () => {
+      httpClient.request.mockResolvedValue({
+        status: 200,
+        body: [
+          { realizedProfit: 100, unrealizedProfit: -20 },
+          { realizedProfit: 50, unrealizedProfit: 30 },
+        ],
+      });
+
+      const pnl = await service.getPositionsPnl(buildSession());
+
+      expect(pnl).toEqual({ realizedPnl: 150, unrealizedPnl: 10 });
+    });
+
+    it('returns zero (a real value, not unknown) for an account with no open or closed-today positions', async () => {
+      httpClient.request.mockResolvedValue({ status: 200, body: [] });
+
+      const pnl = await service.getPositionsPnl(buildSession());
+
+      expect(pnl).toEqual({ realizedPnl: 0, unrealizedPnl: 0 });
+    });
+
+    it('returns null (never zero or fabricated) when Dhan does not return an array', async () => {
+      httpClient.request.mockResolvedValue({ status: 200, body: {} });
+
+      const pnl = await service.getPositionsPnl(buildSession());
+
+      expect(pnl).toEqual({ realizedPnl: null, unrealizedPnl: null });
+    });
+
+    it('returns null on a request failure rather than throwing or fabricating a value', async () => {
+      httpClient.request.mockRejectedValue(new Error('network error'));
+
+      const pnl = await service.getPositionsPnl(buildSession());
+
+      expect(pnl).toEqual({ realizedPnl: null, unrealizedPnl: null });
+    });
+
+    it("requests DhanHQ's real /positions endpoint with the session access token", async () => {
+      httpClient.request.mockResolvedValue({ status: 200, body: [] });
+
+      await service.getPositionsPnl(buildSession());
+
+      expect(httpClient.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: 'GET',
+          url: `${REST_BASE_URL}/positions`,
+          headers: expect.objectContaining({
+            'access-token': 'access-token-value',
+          }),
+        }),
+      );
+    });
+  });
+
+  describe('getAccountSummary', () => {
+    it('merges funds and positions P&L into one summary', async () => {
+      httpClient.request
+        .mockResolvedValueOnce({
+          status: 200,
+          body: { sodLimit: 1000, availableBalance: 900, utilizedAmount: 100 },
+        })
+        .mockResolvedValueOnce({
+          status: 200,
+          body: [{ realizedProfit: 200, unrealizedProfit: -50 }],
+        });
+
+      const summary = await service.getAccountSummary(buildSession());
+
+      expect(summary).toEqual({
+        availableBalance: 900,
+        usedMargin: 100,
+        availableMargin: 900,
+        todaysRealizedPnl: 200,
+        unrealizedPnl: -50,
+      });
+    });
+
+    it('still returns real funds data with null P&L when the positions fetch fails — one failure never hides data that did succeed', async () => {
+      httpClient.request
+        .mockResolvedValueOnce({
+          status: 200,
+          body: { sodLimit: 1000, availableBalance: 900 },
+        })
+        .mockRejectedValueOnce(new Error('positions endpoint down'));
+
+      const summary = await service.getAccountSummary(buildSession());
+
+      expect(summary.availableBalance).toBe(900);
+      expect(summary.todaysRealizedPnl).toBeNull();
+      expect(summary.unrealizedPnl).toBeNull();
+    });
+  });
 });

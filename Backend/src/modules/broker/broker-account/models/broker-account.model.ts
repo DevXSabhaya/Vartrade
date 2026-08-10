@@ -13,8 +13,13 @@ export interface BrokerAccount {
   readonly lastError: string | null;
 }
 
-/** Broker-specific secret material for a saved account. Shape is intentionally generic (matches what Dhan needs today); a future real adapter for another broker can widen this without touching callers that only pass it through opaquely. */
-export interface BrokerAccountCredentials {
-  readonly clientId: string;
-  readonly accessToken: string;
-}
+/**
+ * Broker-specific secret material for a saved account, keyed by the field
+ * keys that broker's `BrokerMetadata.credentialFields` declares (`clientId`/
+ * `accessToken` for Dhan today). Deliberately opaque here — the repository
+ * only ever stores/retrieves this as an encrypted JSON blob; only the
+ * broker-specific adapter boundary (e.g. `BrokerAccountService.activate`
+ * reading `credentials.clientId`/`credentials.accessToken` for Dhan) ever
+ * assumes specific keys.
+ */
+export type BrokerAccountCredentials = Record<string, string>;

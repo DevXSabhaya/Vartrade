@@ -22,11 +22,10 @@ import { getErrorMessage } from '@/lib/error-message'
 import type { BrokerAccount } from '@/types/broker'
 
 /**
- * Phase 3: the multi-broker account catalog. Separate from Account.tsx's
- * existing "Broker Connection" card, which remains the single-session
- * env-credential-driven LIVE/PAPER toggle — this page is where a user
- * saves/activates/removes any number of broker accounts across every
- * broker the platform knows about.
+ * The multi-broker account catalog — the single place broker accounts are
+ * connected, reconnected, disconnected, or removed. Account.tsx's Trading
+ * Mode card only links here (`BrokerManagementLinkCard`); it never hosts a
+ * second credential form of its own.
  */
 export default function BrokerManager() {
   const brokers = useBrokers()

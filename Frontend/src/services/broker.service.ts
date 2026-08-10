@@ -1,5 +1,10 @@
 import { apiFetch } from '@/lib/api-client'
-import type { AddBrokerAccountRequest, BrokerAccount, BrokerMetadata } from '@/types/broker'
+import type {
+  AddBrokerAccountRequest,
+  BrokerAccount,
+  BrokerAccountSummary,
+  BrokerMetadata,
+} from '@/types/broker'
 
 export const brokerService = {
   listBrokers(signal?: AbortSignal): Promise<BrokerMetadata[]> {
@@ -12,6 +17,10 @@ export const brokerService = {
 
   addAccount(body: AddBrokerAccountRequest): Promise<BrokerAccount> {
     return apiFetch<BrokerAccount>('/broker-accounts', { method: 'POST', body })
+  },
+
+  getSummary(accountId: string, signal?: AbortSignal): Promise<BrokerAccountSummary> {
+    return apiFetch<BrokerAccountSummary>(`/broker-accounts/${accountId}/summary`, { signal })
   },
 
   activate(accountId: string): Promise<BrokerAccount> {

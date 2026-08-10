@@ -134,7 +134,7 @@ describe('Account page', () => {
 
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
       expect(
-        await screen.findByText('You need to connect a broker before enabling Live Trading.'),
+        await screen.findByText('Connect a broker account before enabling Live Trading.'),
       ).toBeInTheDocument()
       expect(configService.setTradingMode).not.toHaveBeenCalled()
     })

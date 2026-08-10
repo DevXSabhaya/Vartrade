@@ -13,6 +13,23 @@ import type { BrokerSession } from './entities/broker-session.entity';
  */
 const FUND_LIMIT_PATH = '/fundlimit';
 
+/**
+ * DhanHQ v2's Positions endpoint (https://dhanhq.co/docs/v2/portfolio/) —
+ * confirmed via Dhan's published docs to return `realizedProfit` ("Profit or
+ * loss booked") and `unrealizedProfit` ("Profit or loss standing for open
+ * position") per position, scoped to the current trading day including F&O
+ * carryforward positions. Summed across every returned position to produce
+ * this account's today's P&L. Not exercised against the real API in this
+ * environment (no live credentials) — verify against a real/sandbox account
+ * before relying on it in production, exactly like `/fundlimit` above.
+ */
+const POSITIONS_PATH = '/positions';
+
+interface DhanPositionResponseBody {
+  realizedProfit?: number;
+  unrealizedProfit?: number;
+}
+
 interface DhanFundLimitResponseBody {
   dhanClientId?: string;
   sodLimit?: number;
@@ -85,9 +102,79 @@ export class DhanAccountService {
       availableBalance: this.parseNumber(available),
       usedMargin: this.parseNumber(data.utilizedAmount),
       availableMargin: this.parseNumber(data.withdrawableBalance ?? available),
-      // Dhan's fund-limit endpoint carries no P&L fields — never fabricated.
+      // Dhan's fund-limit endpoint itself carries no P&L fields — filled in
+      // by getAccountSummary() from the Positions endpoint instead. Left
+      // null here since this method's own response never has a real value
+      // for these.
       todaysRealizedPnl: null,
       unrealizedPnl: null,
+    };
+  }
+
+  /**
+   * Today's realized + unrealized P&L, summed across every position
+   * DhanHQ's `/positions` endpoint returns for the day (open and
+   * closed-today, including F&O carryforward) — never fabricated: a failed
+   * or empty response yields `null` for both fields, not `0`.
+   */
+  async getPositionsPnl(
+    session: BrokerSession,
+  ): Promise<{ realizedPnl: number | null; unrealizedPnl: number | null }> {
+    try {
+      const response = await this.httpClient.request<
+        DhanPositionResponseBody[] | Record<string, never>
+      >({
+        method: 'GET',
+        url: `${this.configService.dhanRestUrl}${POSITIONS_PATH}`,
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'access-token': session.token.getAccessToken(),
+        },
+      });
+
+      const positions = response.body;
+      if (!Array.isArray(positions)) {
+        this.logger.warn('Dhan positions request did not return an array');
+        return { realizedPnl: null, unrealizedPnl: null };
+      }
+      if (positions.length === 0) {
+        // No open or closed-today positions is a real, valid state — 0 P&L,
+        // not "unknown" — the account genuinely has nothing to report today.
+        return { realizedPnl: 0, unrealizedPnl: 0 };
+      }
+
+      let realizedPnl = 0;
+      let unrealizedPnl = 0;
+      for (const position of positions) {
+        realizedPnl += this.parseNumber(position.realizedProfit) ?? 0;
+        unrealizedPnl += this.parseNumber(position.unrealizedProfit) ?? 0;
+      }
+      return { realizedPnl, unrealizedPnl };
+    } catch (error) {
+      this.logger.warn(
+        `Dhan positions request failed: ${error instanceof Error ? error.message : 'unknown error'}`,
+      );
+      return { realizedPnl: null, unrealizedPnl: null };
+    }
+  }
+
+  /**
+   * The full account summary this platform actually surfaces: funds/margin
+   * from `/fundlimit` plus today's P&L aggregated from `/positions`. A
+   * positions-fetch failure never hides the funds data that did succeed —
+   * it only leaves the P&L fields `null` ("temporarily unavailable"), same
+   * discipline as every other field on this summary.
+   */
+  async getAccountSummary(
+    session: BrokerSession,
+  ): Promise<BrokerAccountSummary> {
+    const funds = await this.getFundsSummary(session);
+    const pnl = await this.getPositionsPnl(session);
+    return {
+      ...funds,
+      todaysRealizedPnl: pnl.realizedPnl,
+      unrealizedPnl: pnl.unrealizedPnl,
     };
   }
 

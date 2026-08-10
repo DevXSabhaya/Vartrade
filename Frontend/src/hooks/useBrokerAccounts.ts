@@ -24,6 +24,24 @@ export function useBrokerAccounts() {
   })
 }
 
+/**
+ * Real broker balance/margin/P&L for one saved account. Refetched
+ * periodically (not on every render) so a card left open doesn't hammer the
+ * broker's real API — the card's own Refresh button covers "I want it now."
+ * Disabled until the account is actually connected, since an unconnected
+ * account's summary call would only ever come back as a reauth error.
+ */
+export function useBrokerAccountSummary(accountId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['broker-account-summary', accountId],
+    queryFn: ({ signal }) => brokerService.getSummary(accountId, signal),
+    enabled,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    retry: false,
+  })
+}
+
 function invalidateAccounts(queryClient: ReturnType<typeof useQueryClient>) {
   void queryClient.invalidateQueries({ queryKey: ACCOUNTS_KEY })
   // Broker connectivity affects the existing single-session indicators too.

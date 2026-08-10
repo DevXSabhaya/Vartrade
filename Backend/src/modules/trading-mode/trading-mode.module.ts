@@ -43,6 +43,6 @@ import { TradingModeService } from './trading-mode.service';
     },
     TradingModeService,
   ],
-  exports: [TradingModeService],
+  exports: [TradingModeService, USER_TRADING_PREFERENCE_REPOSITORY],
 })
 export class TradingModeModule {}

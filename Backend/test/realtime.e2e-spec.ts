@@ -78,28 +78,34 @@ describe('Realtime gateway (e2e)', () => {
     });
   }
 
-  it('disconnects a socket with no token', async () => {
+  // Auth now runs in a namespace-level `server.use()` middleware, completed
+  // before the handshake is ever acknowledged — an unauthenticated client
+  // therefore never observes `connect` at all, only `connect_error` (see
+  // RealtimeGateway.afterInit's docstring for why post-connection auth was
+  // replaced: it raced against clients that subscribe the instant `connect`
+  // fires).
+  it('rejects a socket with no token, without ever letting it observe connect', async () => {
     const socket = connect();
-    const disconnected = await new Promise<boolean>((resolve) => {
-      socket.on('disconnect', () => resolve(true));
+    const rejected = await new Promise<boolean>((resolve) => {
+      socket.on('connect_error', () => resolve(true));
       socket.on('connect', () => {
         setTimeout(() => resolve(false), 500);
       });
     });
     socket.close();
-    expect(disconnected).toBe(true);
+    expect(rejected).toBe(true);
   }, 10_000);
 
-  it('disconnects a socket with an invalid token', async () => {
+  it('rejects a socket with an invalid token, without ever letting it observe connect', async () => {
     const socket = connect('not-a-real-token');
-    const disconnected = await new Promise<boolean>((resolve) => {
-      socket.on('disconnect', () => resolve(true));
+    const rejected = await new Promise<boolean>((resolve) => {
+      socket.on('connect_error', () => resolve(true));
       socket.on('connect', () => {
         setTimeout(() => resolve(false), 500);
       });
     });
     socket.close();
-    expect(disconnected).toBe(true);
+    expect(rejected).toBe(true);
   }, 10_000);
 
   it('connects successfully with a valid token', async () => {

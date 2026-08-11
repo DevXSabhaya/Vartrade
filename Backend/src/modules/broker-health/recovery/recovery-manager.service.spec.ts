@@ -59,7 +59,9 @@ describe('RecoveryManagerService', () => {
     sessionManager.refresh.mockImplementation((accountId: string) =>
       accountId === 'acc-1'
         ? Promise.reject(new Error('refresh failed'))
-        : Promise.resolve({} as Awaited<ReturnType<BrokerSessionManager['refresh']>>),
+        : Promise.resolve(
+            {} as Awaited<ReturnType<BrokerSessionManager['refresh']>>,
+          ),
     );
 
     await manager.recover('test reason');

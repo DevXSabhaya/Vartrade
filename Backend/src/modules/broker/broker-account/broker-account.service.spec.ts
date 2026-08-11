@@ -1,4 +1,5 @@
 import type { IEventBus } from '@core/event-bus/event-bus.interface';
+import type { LoggerService } from '@core/logger/logger.service';
 import type { BrokerSessionManager } from '@modules/broker/broker-auth/broker-session-manager';
 import type { DhanAccountService } from '@modules/broker/broker-auth/dhan-account.service';
 import { BrokerRegistry } from '../registry/broker-registry.service';
@@ -10,6 +11,7 @@ import { PlaceholderBrokerExecutor } from '../registry/placeholder/placeholder-b
 import { BrokerNotImplementedException } from '../registry/exceptions/broker-not-implemented.exception';
 import { BrokerAccountService } from './broker-account.service';
 import { BrokerAccountNotFoundException } from './exceptions/broker-account-not-found.exception';
+import { BrokerCredentialsUnreadableException } from './exceptions/broker-credentials-unreadable.exception';
 import type { IBrokerAccountRepository } from './repository/broker-account-repository.interface';
 import type { BrokerAccount } from './models/broker-account.model';
 
@@ -57,6 +59,9 @@ describe('BrokerAccountService', () => {
     Pick<DhanAccountService, 'getAccountSummary'>
   >;
   let eventBus: jest.Mocked<IEventBus>;
+  let logger: jest.Mocked<
+    Pick<LoggerService, 'log' | 'error' | 'warn' | 'debug' | 'verbose'>
+  >;
   let service: BrokerAccountService;
 
   beforeEach(() => {
@@ -88,12 +93,20 @@ describe('BrokerAccountService', () => {
       subscribe: jest.fn(),
       subscribeToAll: jest.fn(),
     };
+    logger = {
+      log: jest.fn(),
+      error: jest.fn(),
+      warn: jest.fn(),
+      debug: jest.fn(),
+      verbose: jest.fn(),
+    };
     service = new BrokerAccountService(
       repository,
       registry,
       sessionManager as unknown as BrokerSessionManager,
       dhanAccountService as unknown as DhanAccountService,
       eventBus,
+      logger as unknown as LoggerService,
     );
   });
 
@@ -147,6 +160,7 @@ describe('BrokerAccountService', () => {
           sessionManager as unknown as BrokerSessionManager,
           dhanAccountService as unknown as DhanAccountService,
           eventBus,
+          logger as unknown as LoggerService,
         );
       });
 
@@ -238,6 +252,23 @@ describe('BrokerAccountService', () => {
         'user-1',
         'acc-1',
         'invalid token',
+      );
+    });
+
+    it('surfaces a safe, distinct error when stored credentials cannot be decrypted, instead of a raw 500', async () => {
+      repository.findById.mockResolvedValue(account());
+      repository.getCredentials.mockRejectedValue(
+        new Error('Unsupported state or unable to authenticate data'),
+      );
+
+      await expect(service.activate('user-1', 'acc-1')).rejects.toThrow(
+        BrokerCredentialsUnreadableException,
+      );
+      expect(sessionManager.reconnectWithToken).not.toHaveBeenCalled();
+      expect(repository.recordConnectionOutcome).toHaveBeenCalledWith(
+        'user-1',
+        'acc-1',
+        'Stored credentials could not be read',
       );
     });
   });

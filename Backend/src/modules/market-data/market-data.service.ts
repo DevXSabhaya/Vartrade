@@ -108,12 +108,35 @@ export class MarketDataService implements OnModuleInit, OnModuleDestroy {
     instrument: MarketDataInstrument,
     subscriberId: string,
   ): Promise<void> {
+    // Startup recovery (`RecoveryBootstrapService`) and the morning-startup
+    // job are the *automatic* ways this provider connects, but both are
+    // gated behind feature flags that default to disabled — without this,
+    // an operator who hasn't flipped either flag would have a socket that
+    // connects and subscribes cleanly while the provider itself never
+    // started, so no tick could ever arrive. Subscribing is the one signal
+    // that ticks are actually wanted right now, so it lazily starts the
+    // provider itself; `start()` is idempotent (`this.started` guard) so
+    // this never double-connects once real startup recovery has already
+    // run.
+    if (!this.started) {
+      await this.start();
+    }
+
     const { isNewInstrument } = this.subscriptionManager.addSubscriber(
       instrument,
       subscriberId,
     );
     if (isNewInstrument) {
       await this.provider.subscribe([instrument]);
+      this.logger.log(
+        JSON.stringify({
+          event: 'market_data.provider_subscribed',
+          instrumentToken: instrument.instrumentToken,
+          exchange: instrument.exchange,
+          tradingSymbol: instrument.tradingSymbol,
+          timestamp: new Date().toISOString(),
+        }),
+      );
     }
     this.eventBus.publish(
       new SubscriptionAddedEvent(instrument.instrumentToken, subscriberId),

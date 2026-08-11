@@ -105,12 +105,13 @@ describe('Account page', () => {
     expect(accountService.resetBalance).not.toHaveBeenCalled()
   })
 
-  it('points to Broker Manager as the single place to manage broker connections, instead of duplicating broker status here', async () => {
+  it('does not render a Broker Connections card — Broker Manager is the only broker-management surface', async () => {
     vi.mocked(accountService.summary).mockResolvedValue(accountSummary())
     renderWithProviders(<Account />, { initialEntries: ['/app/account'] })
 
-    const link = await screen.findByRole('link', { name: /Manage broker connections/ })
-    expect(link).toHaveAttribute('href', '/app/brokers')
+    await screen.findByText('Trading Mode')
+    expect(screen.queryByText('Broker Connections')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Manage broker connections/ })).not.toBeInTheDocument()
   })
 
   describe('Trading Mode selector', () => {

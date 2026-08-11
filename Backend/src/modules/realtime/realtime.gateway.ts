@@ -2,8 +2,8 @@ import { Inject, Logger, OnModuleInit } from '@nestjs/common';
 import {
   ConnectedSocket,
   MessageBody,
-  OnGatewayConnection,
   OnGatewayDisconnect,
+  OnGatewayInit,
   SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
@@ -77,7 +77,7 @@ const wsIsDevelopment = process.env.NODE_ENV !== 'production';
   },
 })
 export class RealtimeGateway
-  implements OnGatewayConnection, OnGatewayDisconnect, OnModuleInit
+  implements OnGatewayInit, OnGatewayDisconnect, OnModuleInit
 {
   @WebSocketServer()
   private readonly server!: Server;
@@ -161,23 +161,49 @@ export class RealtimeGateway
     );
   }
 
-  async handleConnection(client: Socket): Promise<void> {
+  /**
+   * Authenticates every socket in a namespace-level middleware — run to
+   * completion *before* the connection handshake is acknowledged — rather
+   * than in `handleConnection`, which only runs *after* the client already
+   * has its `connect` event. `useInstrumentPriceStream` (and this e2e
+   * suite) both emit `subscribe:instrument` the instant `connect` fires;
+   * with auth done post-connection, a slow-but-successful JWT
+   * verify/user-lookup (a real DB round trip, not a nop in production) could
+   * lose that race, silently dropping the subscription — the socket stayed
+   * open, but no tick could ever arrive for it. Doing auth here means
+   * `client.data.userId` is always set by the time the client can observe
+   * `connect` at all, so `handleSubscribeInstrument`'s `isAuthenticated`
+   * check can never reject a subscription from a client that just connected
+   * successfully.
+   */
+  afterInit(server: Server): void {
+    server.use((client: Socket, next: (error?: Error) => void) => {
+      void this.authenticate(client).then((userId) => {
+        if (userId === null) {
+          next(new Error('Unauthorized'));
+          return;
+        }
+        (client.data as AuthenticatedSocketData).userId = userId;
+        next();
+      });
+    });
+  }
+
+  private async authenticate(client: Socket): Promise<string | null> {
     const token = this.extractToken(client);
     if (!token) {
-      client.disconnect(true);
-      return;
+      return null;
     }
 
     try {
       const payload = await this.jwtService.verifyAsync<JwtPayload>(token);
       const user = await this.usersService.findById(payload.sub);
       if (user.status !== UserStatus.ACTIVE) {
-        client.disconnect(true);
-        return;
+        return null;
       }
-      (client.data as AuthenticatedSocketData).userId = user.id;
+      return user.id;
     } catch {
-      client.disconnect(true);
+      return null;
     }
   }
 

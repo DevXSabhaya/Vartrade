@@ -56,46 +56,82 @@ describe('RealtimeGateway', () => {
     );
   });
 
-  describe('handleConnection', () => {
-    it('disconnects a socket with no token', async () => {
+  /**
+   * Auth now runs as a namespace-level `server.use()` middleware
+   * (`afterInit`), completed *before* the connection handshake is
+   * acknowledged — never in `handleConnection`, which only runs after the
+   * client already observes `connect`. Doing it post-connection raced
+   * against `useInstrumentPriceStream`'s "emit subscribe:instrument the
+   * instant connect fires" pattern: a real (non-mocked) JWT verify + user
+   * lookup could still be in flight when the subscribe message arrived,
+   * silently dropping it. These tests exercise the middleware function
+   * `afterInit` registers, via the `next` callback contract socket.io
+   * middleware uses, instead of `handleConnection`.
+   */
+  describe('auth middleware (afterInit)', () => {
+    function captureMiddleware(): (
+      client: Socket,
+      next: (error?: Error) => void,
+    ) => void {
+      const use = jest.fn();
+      gateway.afterInit({ use } as never);
+      return use.mock.calls[0][0] as (
+        client: Socket,
+        next: (error?: Error) => void,
+      ) => void;
+    }
+
+    it('rejects a socket with no token', async () => {
+      const middleware = captureMiddleware();
       const socket = buildSocket();
-      await gateway.handleConnection(socket);
-      expect(socket.disconnect).toHaveBeenCalledWith(true);
+      const next = jest.fn();
+      middleware(socket, next);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(next).toHaveBeenCalledWith(expect.any(Error));
     });
 
-    it('disconnects a socket whose token fails verification', async () => {
+    it('rejects a socket whose token fails verification', async () => {
       jwtService.verifyAsync.mockRejectedValue(new Error('bad token'));
+      const middleware = captureMiddleware();
       const socket = buildSocket({
         handshake: { auth: { token: 'x' }, query: {} } as never,
       });
-      await gateway.handleConnection(socket);
-      expect(socket.disconnect).toHaveBeenCalledWith(true);
+      const next = jest.fn();
+      middleware(socket, next);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(next).toHaveBeenCalledWith(expect.any(Error));
     });
 
-    it('disconnects a socket for a non-ACTIVE user', async () => {
+    it('rejects a socket for a non-ACTIVE user', async () => {
       jwtService.verifyAsync.mockResolvedValue({ sub: 'user-1' });
       usersService.findById.mockResolvedValue({
         id: 'user-1',
         status: UserStatus.DISABLED,
       } as never);
+      const middleware = captureMiddleware();
       const socket = buildSocket({
         handshake: { auth: { token: 'x' }, query: {} } as never,
       });
-      await gateway.handleConnection(socket);
-      expect(socket.disconnect).toHaveBeenCalledWith(true);
+      const next = jest.fn();
+      middleware(socket, next);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(next).toHaveBeenCalledWith(expect.any(Error));
     });
 
-    it('authenticates a valid token for an ACTIVE user and never disconnects it', async () => {
+    it('authenticates a valid token for an ACTIVE user before the connection is accepted', async () => {
       jwtService.verifyAsync.mockResolvedValue({ sub: 'user-1' });
       usersService.findById.mockResolvedValue({
         id: 'user-1',
         status: UserStatus.ACTIVE,
       } as never);
+      const middleware = captureMiddleware();
       const socket = buildSocket({
         handshake: { auth: { token: 'x' }, query: {} } as never,
       });
-      await gateway.handleConnection(socket);
-      expect(socket.disconnect).not.toHaveBeenCalled();
+      const next = jest.fn();
+      middleware(socket, next);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(next).toHaveBeenCalledWith();
       expect((socket.data as { userId: string }).userId).toBe('user-1');
     });
   });

@@ -8,6 +8,7 @@ import {
 import type { Request, Response } from 'express';
 import { LoggerService } from '@core/logger/logger.service';
 import { BaseException } from '@common/exceptions/base.exception';
+import { CorrelationIdStore } from '@core/correlation/correlation-id.store';
 
 interface ErrorResponseBody {
   statusCode: number;
@@ -45,6 +46,8 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       message = 'Internal server error';
     }
 
+    correlationId ??= CorrelationIdStore.getId();
+
     const body: ErrorResponseBody = {
       statusCode,
       timestamp: new Date().toISOString(),
@@ -55,7 +58,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     };
 
     this.logger.error(
-      `${request.method} ${request.url} -> ${statusCode}: ${JSON.stringify(message)}`,
+      `${request.method} ${request.url} -> ${statusCode}: ${JSON.stringify(message)}${correlationId ? ` [correlationId=${correlationId}]` : ''}`,
       exception instanceof Error ? exception.stack : undefined,
       'GlobalExceptionFilter',
     );

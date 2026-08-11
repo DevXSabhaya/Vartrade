@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { Seo } from '@/components/seo/Seo'
 import { Card, CardHeading } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -251,32 +251,6 @@ function TradingModeCard() {
   )
 }
 
-/**
- * Broker connection/session management lives entirely in Broker Manager
- * (`/app/brokers`) — the single, per-account-scoped location for
- * connect/reconnect/disconnect/remove (see item 6/10 of the broker
- * architecture refactor). This card is deliberately just a pointer there,
- * not a second broker UI.
- */
-function BrokerManagementLinkCard() {
-  return (
-    <Card>
-      <CardHeading>Broker Connections</CardHeading>
-      <p className="mt-2 text-xs text-ink-500">
-        Connect, reconnect, or disconnect your broker accounts from Broker Manager — the single
-        place every saved broker connection is managed.
-      </p>
-      <Link
-        to="/app/brokers"
-        className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-brand-600 hover:text-brand-700"
-      >
-        Manage broker connections
-        <span aria-hidden="true">&rarr;</span>
-      </Link>
-    </Card>
-  )
-}
-
 export default function Account() {
   const { user } = useAuth()
   const summary = useAccountSummary()
@@ -388,7 +362,6 @@ export default function Account() {
         </Card>
 
         <TradingModeCard />
-        <BrokerManagementLinkCard />
       </div>
 
       <Modal

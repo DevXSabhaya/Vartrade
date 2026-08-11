@@ -2,6 +2,8 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { EVENT_BUS } from '@core/event-bus/event-bus.constants';
 import type { IEventBus } from '@core/event-bus/event-bus.interface';
+import { LoggerService } from '@core/logger/logger.service';
+import { CorrelationIdStore } from '@core/correlation/correlation-id.store';
 import { BrokerSessionManager } from '@modules/broker/broker-auth/broker-session-manager';
 import { DhanAccountService } from '@modules/broker/broker-auth/dhan-account.service';
 import type { BrokerAccountSummary } from '@modules/broker/broker-auth/dhan-account.service';
@@ -16,7 +18,9 @@ import type {
   BrokerAccountCredentials,
 } from './models/broker-account.model';
 import { BrokerAccountNotFoundException } from './exceptions/broker-account-not-found.exception';
+import { BrokerCredentialsUnreadableException } from './exceptions/broker-credentials-unreadable.exception';
 import { BrokerNotImplementedException } from '../registry/exceptions/broker-not-implemented.exception';
+import { BaseException } from '@common/exceptions/base.exception';
 import { BrokerAccountAddedEvent } from './events/broker-account-added.event';
 import { BrokerAccountActivatedEvent } from './events/broker-account-activated.event';
 import { BrokerAccountDisconnectedEvent } from './events/broker-account-disconnected.event';
@@ -66,6 +70,7 @@ export class BrokerAccountService {
     private readonly brokerSessionManager: BrokerSessionManager,
     private readonly dhanAccountService: DhanAccountService,
     @Inject(EVENT_BUS) private readonly eventBus: IEventBus,
+    private readonly logger: LoggerService,
   ) {}
 
   async addAccount(
@@ -133,7 +138,32 @@ export class BrokerAccountService {
       throw new BrokerNotImplementedException(metadata.displayName);
     }
 
-    const credentials = await this.repository.getCredentials(userId, accountId);
+    this.logger.log(
+      `broker-account activate starting [userId=${userId} accountId=${accountId} brokerId=${account.brokerId} correlationId=${CorrelationIdStore.getId()}]`,
+      'BrokerAccountService',
+    );
+
+    let credentials: BrokerAccountCredentials;
+    try {
+      credentials = await this.repository.getCredentials(userId, accountId);
+    } catch (error) {
+      // Decryption failures (e.g. TOKEN_ENCRYPTION_KEY mismatch, corrupted
+      // payload) are not broker-auth failures — surface them distinctly so
+      // the user knows to re-add the account rather than just retrying.
+      this.logger.error(
+        `broker-account activate failed to read stored credentials [userId=${userId} accountId=${accountId} brokerId=${account.brokerId} correlationId=${CorrelationIdStore.getId()}]: ${this.describeError(error)}`,
+        error instanceof Error ? error.stack : undefined,
+        'BrokerAccountService',
+      );
+      await this.repository
+        .recordConnectionOutcome(
+          userId,
+          accountId,
+          'Stored credentials could not be read',
+        )
+        .catch(() => undefined);
+      throw new BrokerCredentialsUnreadableException(accountId);
+    }
 
     try {
       await this.brokerSessionManager.reconnectWithToken(
@@ -146,6 +176,17 @@ export class BrokerAccountService {
         userId,
         accountId,
         this.describeError(error),
+      );
+      if (error instanceof BaseException) {
+        throw error;
+      }
+      // An unexpected (non-domain) exception from the broker-auth layer —
+      // never leak it raw; log the real cause with a correlation ID and
+      // surface a safe, generic broker-auth failure instead.
+      this.logger.error(
+        `broker-account activate unexpected broker-auth failure [userId=${userId} accountId=${accountId} brokerId=${account.brokerId} correlationId=${CorrelationIdStore.getId()}]: ${this.describeError(error)}`,
+        error instanceof Error ? error.stack : undefined,
+        'BrokerAccountService',
       );
       throw error;
     }

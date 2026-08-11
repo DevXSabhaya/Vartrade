@@ -226,6 +226,26 @@ describe('MarketDataService', () => {
   });
 
   describe('subscription management', () => {
+    it('lazily starts the provider on the first subscription, without requiring start() to have been called first', async () => {
+      expect(provider.connectCalls).toBe(0);
+
+      await service.subscribeInstrument(NIFTY, 'sub-1');
+
+      expect(provider.connectCalls).toBe(1);
+      expect(provider.isConnected()).toBe(true);
+      expect(provider.subscribeCalls).toEqual([[NIFTY]]);
+    });
+
+    it('does not reconnect the provider on a later subscription once already started', async () => {
+      await service.subscribeInstrument(NIFTY, 'sub-1');
+      await service.subscribeInstrument(
+        new MarketDataInstrument('NFO', 'BANKNIFTY24500CE', 'TOKEN-2'),
+        'sub-2',
+      );
+
+      expect(provider.connectCalls).toBe(1);
+    });
+
     it('subscribes the broker only for the first subscriber of an instrument', async () => {
       await service.subscribeInstrument(NIFTY, 'sub-1');
       await service.subscribeInstrument(NIFTY, 'sub-2');

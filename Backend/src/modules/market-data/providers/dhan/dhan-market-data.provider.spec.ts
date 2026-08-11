@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { ConfigService } from '@core/config/config.service';
 import { MarketDataCredentialProvider } from '../../market-data-credential.provider';
 import type { ReconnectOptions } from '../../models/reconnect-options.model';
@@ -276,6 +277,42 @@ describe('DhanMarketDataProvider', () => {
     await provider.disconnect();
 
     expect(scheduler.pendingIntervalCount()).toBe(0);
+  });
+
+  it('logs a throttled market_data.dhan.tick_received diagnostic — at most once per instrument per throttle window', async () => {
+    const debugSpy = jest.spyOn(Logger.prototype, 'debug').mockImplementation();
+    const clock = new FakeClock();
+    const throttledProvider = new DhanMarketDataProvider(
+      createCredentialProvider(),
+      createConfigService(),
+      wsClient,
+      reconnectOptions(),
+      scheduler,
+      clock,
+    );
+    await throttledProvider.connect();
+    await throttledProvider.subscribe([NIFTY]);
+    debugSpy.mockClear();
+
+    wsClient.simulateMessage(buildFullPacket(49081, 100));
+    wsClient.simulateMessage(buildFullPacket(49081, 101));
+    wsClient.simulateMessage(buildFullPacket(49081, 102));
+
+    const tickReceivedCalls = debugSpy.mock.calls.filter(([message]) =>
+      String(message).includes('market_data.dhan.tick_received'),
+    );
+    expect(tickReceivedCalls).toHaveLength(1);
+    expect(String(tickReceivedCalls[0][0])).toContain('"securityId":"49081"');
+
+    clock.advanceBy(6_000);
+    wsClient.simulateMessage(buildFullPacket(49081, 103));
+
+    const tickReceivedCallsAfter = debugSpy.mock.calls.filter(([message]) =>
+      String(message).includes('market_data.dhan.tick_received'),
+    );
+    expect(tickReceivedCallsAfter).toHaveLength(2);
+
+    debugSpy.mockRestore();
   });
 
   it('an OI-only packet (code 5) counts as a heartbeat but never produces a Tick — it has no real last-traded price', async () => {

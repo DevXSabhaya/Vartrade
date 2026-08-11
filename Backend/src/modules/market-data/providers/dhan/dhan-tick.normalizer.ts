@@ -22,6 +22,19 @@ export function normalizeDhanTick(
     );
   }
 
+  // A malformed/corrupted packet (or a code path that shouldn't reach here,
+  // e.g. a future OI-only variant) must never become a Tick that looks like
+  // a genuine trade — every downstream consumer (price-crossing logic,
+  // P&L, the frontend's displayed LTP) trusts `lastPrice` as real.
+  if (!Number.isFinite(raw.lastPrice) || raw.lastPrice <= 0) {
+    return Result.fail(
+      `Tick lastPrice is not a finite positive number: ${raw.lastPrice}`,
+    );
+  }
+  if (Number.isNaN(timestamp.getTime())) {
+    return Result.fail('Tick timestamp is not a valid Date');
+  }
+
   return Result.ok(
     new Tick(
       instrument.instrumentToken,

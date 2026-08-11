@@ -26,6 +26,9 @@ import {
 import { parseDhanBinaryTick } from './dhan-tick-binary.parser';
 import { normalizeDhanTick } from './dhan-tick.normalizer';
 
+/** How often `market_data.dhan.tick_received` may log for the same instrument — a diagnostic proof-of-life, never a per-tick production log. */
+const TICK_LOG_THROTTLE_MS = 5_000;
+
 /**
  * Production-shaped DhanHQ v2 Live Market Feed adapter. The actual transport
  * is fully isolated behind IWebSocketClient — this class never touches a
@@ -68,6 +71,8 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
    */
   private transportOpen = false;
   private readonly instruments = new Map<string, MarketDataInstrument>();
+  /** Throttles the (otherwise per-tick, potentially very high-volume) `market_data.dhan.tick_received` diagnostic log to at most once per instrument per `TICK_LOG_THROTTLE_MS` — proof ticks are flowing without flooding production logs. */
+  private readonly lastTickLoggedAt = new Map<string, number>();
   private sequence = 0;
   private reconnectAttempts = 0;
   private disconnectRequested = false;
@@ -125,8 +130,8 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
     // later once Dhan validates it server-side (see class docstring). So:
     //  - `transportOpen` (used by handleUnexpectedDisconnect to decide
     //    whether to reconnect) flips true here.
-    //  - `state` stays CONNECTING, and "market-data.connected" is NOT
-    //    logged yet — both only happen in `markConnectionLive()`, once a
+    //  - `state` stays CONNECTING, and "market_data.dhan.authenticated" is
+    //    NOT logged yet — both only happen in `markConnectionLive()`, once a
     //    real Dhan data frame actually arrives. Emitting CONNECTED here (as
     //    this used to do) is exactly what made the previous production logs
     //    misleading: "market-data.connected" immediately followed by
@@ -241,14 +246,21 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
           })),
         }),
       );
-      this.logger.log(
-        JSON.stringify({
-          event: 'market_data.dhan.subscription_requested',
-          instrumentCount: batch.length,
-          instrumentTokens: batch.map((i) => i.instrumentToken),
-          exchanges: [...new Set(batch.map((i) => i.exchange))],
-        }),
-      );
+      // Logged per-instrument (not just a batch summary) so each
+      // subscription is individually traceable by its exact securityId —
+      // this app always subscribes at Full mode (richest packet type),
+      // never Ticker/Quote/20-depth.
+      batch.forEach((instrument) => {
+        this.logger.log(
+          JSON.stringify({
+            event: 'market_data.dhan.subscription_sent',
+            exchangeSegment: instrument.exchange,
+            securityId: instrument.instrumentToken,
+            tradingSymbol: instrument.tradingSymbol,
+            subscriptionMode: 'FULL',
+          }),
+        );
+      });
     });
   }
 
@@ -320,30 +332,59 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
     }
 
     this.sequence += 1;
+    const now = this.clock.now();
     const result = normalizeDhanTick(
       parsed.value,
       instrument,
-      this.clock.now(),
+      now,
       this.sequence,
     );
     if (result.isSuccess) {
+      this.logTickReceivedThrottled(instrument, result.value.lastPrice, now);
       this.tickHandler?.(result.value);
     }
+  }
+
+  /** Proof-of-life diagnostic — throttled per instrument so a fast-ticking instrument never floods production logs. */
+  private logTickReceivedThrottled(
+    instrument: MarketDataInstrument,
+    ltp: number,
+    now: Date,
+  ): void {
+    const lastLoggedAt = this.lastTickLoggedAt.get(instrument.instrumentToken);
+    if (
+      lastLoggedAt !== undefined &&
+      now.getTime() - lastLoggedAt < TICK_LOG_THROTTLE_MS
+    ) {
+      return;
+    }
+    this.lastTickLoggedAt.set(instrument.instrumentToken, now.getTime());
+    this.logger.debug(
+      JSON.stringify({
+        event: 'market_data.dhan.tick_received',
+        exchangeSegment: instrument.exchange,
+        securityId: instrument.instrumentToken,
+        ltp,
+        timestamp: now.toISOString(),
+      }),
+    );
   }
 
   /**
    * The strongest available proof this connection is genuinely
    * authenticated: Dhan only ever sends real market-data frames over an
    * accepted connection. This is therefore the only place `state`
-   * transitions to CONNECTED (and "market-data.connected" logs) and the
-   * only place the reconnect backoff counter resets — see `connect()`'s
-   * and `scheduleReconnect()`'s docstrings for why a bare transport-level
-   * open was not a safe signal for either.
+   * transitions to CONNECTED (and "market_data.dhan.authenticated" logs)
+   * and the only place the reconnect backoff counter resets — see
+   * `connect()`'s and `scheduleReconnect()`'s docstrings for why a bare
+   * transport-level open was not a safe signal for either.
    */
   private markConnectionLive(): void {
     if (this.state !== MarketDataConnectionState.CONNECTED) {
       this.setState(MarketDataConnectionState.CONNECTED);
-      this.logger.log(JSON.stringify({ event: 'market_data.dhan.connected' }));
+      this.logger.log(
+        JSON.stringify({ event: 'market_data.dhan.authenticated' }),
+      );
     }
     if (this.reconnectAttempts !== 0) {
       this.logger.log(

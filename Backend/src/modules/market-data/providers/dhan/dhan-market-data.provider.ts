@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { MarketDataCredentialProvider } from '../../market-data-credential.provider';
 import { CLOCK } from '@shared/clock/clock.constants';
 import type { IClock } from '@shared/clock/clock.interface';
@@ -12,7 +12,10 @@ import type { ReconnectOptions } from '../../models/reconnect-options.model';
 import { MARKET_DATA_RECONNECT_OPTIONS } from '../../market-data-provider.constants';
 import { ReconnectBackoff } from '../../reconnect/reconnect-backoff.util';
 import { MARKET_DATA_WEBSOCKET_CLIENT } from '../websocket-client.constants';
-import type { IWebSocketClient } from '../websocket-client.interface';
+import type {
+  IWebSocketClient,
+  WebSocketCloseInfo,
+} from '../websocket-client.interface';
 import {
   DHAN_FEED_RESPONSE_CODE_OI,
   DHAN_MARKET_DATA_WS_URL,
@@ -52,6 +55,7 @@ import { normalizeDhanTick } from './dhan-tick.normalizer';
  */
 @Injectable()
 export class DhanMarketDataProvider implements IMarketDataProvider {
+  private readonly logger = new Logger(DhanMarketDataProvider.name);
   private state = MarketDataConnectionState.DISCONNECTED;
   private readonly instruments = new Map<string, MarketDataInstrument>();
   private sequence = 0;
@@ -78,6 +82,9 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
   async connect(): Promise<void> {
     this.disconnectRequested = false;
     this.setState(MarketDataConnectionState.CONNECTING);
+    this.logger.log(
+      JSON.stringify({ event: 'market_data.dhan.connect_attempt' }),
+    );
 
     const credentials = await this.credentialProvider.getCredentials();
     const url = this.buildConnectionUrl(
@@ -86,13 +93,27 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
     );
 
     this.wsClient.onMessage((data) => this.handleRawMessage(data));
-    this.wsClient.onClose(() => this.handleUnexpectedDisconnect());
-    this.wsClient.onError(() => this.handleUnexpectedDisconnect());
+    this.wsClient.onClose((info) => this.handleUnexpectedDisconnect(info));
+    this.wsClient.onError((error) =>
+      this.handleUnexpectedDisconnect(undefined, error),
+    );
 
     await this.wsClient.connect(url);
 
-    this.reconnectAttempts = 0;
+    // Deliberately NOT resetting reconnectAttempts here: a successful
+    // transport-level connect only proves the TCP/TLS handshake worked —
+    // DhanHQ's feed accepts the socket and then closes it asynchronously if
+    // the query-param auth (clientId/token) is rejected, with no
+    // synchronous ack either way (see class docstring). Resetting the
+    // backoff counter on every such "connect" — as this used to do — meant
+    // an invalid/expired DHAN_ACCESS_TOKEN produced an infinite
+    // connect->reject->reconnect loop that never reached maxRetries: every
+    // cycle looked like a fresh success right up until Dhan silently closed
+    // it again. The counter is now only reset in `handleRawMessage` once a
+    // real Dhan data frame actually arrives — proof the connection is
+    // genuinely authenticated, not just transport-open.
     this.setState(MarketDataConnectionState.CONNECTED);
+    this.logger.log(JSON.stringify({ event: 'market_data.dhan.connected' }));
     this.startHeartbeatSignal();
     this.resubscribeAll();
   }
@@ -197,6 +218,14 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
           })),
         }),
       );
+      this.logger.log(
+        JSON.stringify({
+          event: 'market_data.dhan.subscription_requested',
+          instrumentCount: batch.length,
+          instrumentTokens: batch.map((i) => i.instrumentToken),
+          exchanges: [...new Set(batch.map((i) => i.exchange))],
+        }),
+      );
     });
   }
 
@@ -246,7 +275,10 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
 
     // Every successfully parsed packet proves the connection is alive and
     // delivering data — see class docstring for why this is one of two
-    // signals this class treats as a heartbeat.
+    // signals this class treats as a heartbeat. It's also the strongest
+    // available proof of genuine authentication (see connect()'s
+    // docstring), so it's what actually resets the reconnect backoff.
+    this.markConnectionLive();
     this.heartbeatHandler?.();
 
     // An OI (code 5) packet carries no real last-traded price — parsed as
@@ -276,16 +308,40 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
     }
   }
 
+  private markConnectionLive(): void {
+    if (this.reconnectAttempts !== 0) {
+      this.logger.log(
+        JSON.stringify({
+          event: 'market_data.dhan.connection_confirmed_live',
+          previousReconnectAttempts: this.reconnectAttempts,
+        }),
+      );
+      this.reconnectAttempts = 0;
+    }
+  }
+
   /** Only auto-reconnects a connection that was genuinely CONNECTED and then
    * dropped — an error/close during the initial connect() attempt is left
    * for that call's own caller to handle. */
-  private handleUnexpectedDisconnect(): void {
+  private handleUnexpectedDisconnect(
+    closeInfo?: WebSocketCloseInfo,
+    error?: Error,
+  ): void {
     if (this.disconnectRequested) {
       return;
     }
     if (this.state !== MarketDataConnectionState.CONNECTED) {
       return;
     }
+    this.logger.warn(
+      JSON.stringify({
+        event: 'market_data.dhan.disconnected',
+        closeCode: closeInfo?.code ?? null,
+        closeReason: closeInfo?.reason ?? null,
+        errorName: error?.name ?? null,
+        errorMessage: error?.message ?? null,
+      }),
+    );
     this.clearHeartbeatSignal();
     this.scheduleReconnect();
   }
@@ -298,6 +354,15 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
         this.reconnectOptions,
       )
     ) {
+      this.logger.error(
+        JSON.stringify({
+          event: 'market_data.dhan.reconnect_exhausted',
+          reconnectAttempts: this.reconnectAttempts,
+          maxRetries: this.reconnectOptions.maxRetries,
+          reason:
+            'Repeated connect/disconnect cycles without ever receiving a real Dhan data frame — check DHAN_CLIENT_ID/DHAN_ACCESS_TOKEN validity.',
+        }),
+      );
       this.setState(MarketDataConnectionState.DISCONNECTED);
       return;
     }
@@ -306,6 +371,13 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
     const delay = ReconnectBackoff.computeDelayMs(
       this.reconnectAttempts,
       this.reconnectOptions,
+    );
+    this.logger.warn(
+      JSON.stringify({
+        event: 'market_data.dhan.reconnect_scheduled',
+        reconnectAttempts: this.reconnectAttempts,
+        delayMs: delay,
+      }),
     );
     this.reconnectTimerHandle = this.scheduler.setTimeout(() => {
       this.connect().catch(() => this.scheduleReconnect());

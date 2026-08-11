@@ -19,6 +19,7 @@ import type {
 } from './models/broker-account.model';
 import { BrokerAccountNotFoundException } from './exceptions/broker-account-not-found.exception';
 import { BrokerCredentialsUnreadableException } from './exceptions/broker-credentials-unreadable.exception';
+import { BrokerActivationPersistenceException } from './exceptions/broker-activation-persistence.exception';
 import { BrokerNotImplementedException } from '../registry/exceptions/broker-not-implemented.exception';
 import { BaseException } from '@common/exceptions/base.exception';
 import { BrokerAccountAddedEvent } from './events/broker-account-added.event';
@@ -191,11 +192,25 @@ export class BrokerAccountService {
       throw error;
     }
 
-    const activated = await this.repository.markActive(userId, accountId);
-    this.eventBus.publish(
-      new BrokerAccountActivatedEvent(userId, accountId, account.brokerId),
-    );
-    return activated;
+    // Broker authentication has already succeeded by this point (a real
+    // session exists in BrokerSessionManager) — a failure here is a
+    // persistence problem, never a credentials/broker-auth one, so it gets
+    // its own stage-tagged log line and a distinct exception rather than
+    // falling through to the generic 500 fallback.
+    try {
+      const activated = await this.repository.markActive(userId, accountId);
+      this.eventBus.publish(
+        new BrokerAccountActivatedEvent(userId, accountId, account.brokerId),
+      );
+      return activated;
+    } catch (error) {
+      this.logger.error(
+        `broker-account activate failed to persist active status after a successful broker session was established [userId=${userId} accountId=${accountId} brokerId=${account.brokerId} correlationId=${CorrelationIdStore.getId()}]: ${this.describeError(error)}`,
+        error instanceof Error ? error.stack : undefined,
+        'BrokerAccountService',
+      );
+      throw new BrokerActivationPersistenceException(accountId);
+    }
   }
 
   /** Only actually re-authenticates when this account's session has expired — a healthy session is left untouched. */

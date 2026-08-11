@@ -63,10 +63,17 @@ export class FakeTimerScheduler implements ITimerScheduler {
     }
   }
 
-  /** Fires every pending (non-cancelled) setTimeout callback once. */
+  /**
+   * Fires every pending (non-cancelled) setTimeout callback once, then marks
+   * it cancelled — mirroring real `setTimeout`, which never fires twice.
+   * Without this, a second `fireAllTimeouts()` call in the same test would
+   * re-invoke every timeout ever scheduled on this scheduler, including ones
+   * already fired in an earlier call.
+   */
   fireAllTimeouts(): void {
     for (const entry of this.timeouts.values()) {
       if (!entry.cancelled) {
+        entry.cancelled = true;
         entry.callback();
       }
     }

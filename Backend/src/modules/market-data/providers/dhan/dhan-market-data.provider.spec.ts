@@ -317,6 +317,69 @@ describe('DhanMarketDataProvider', () => {
       expect(scheduler.pendingTimeoutCount()).toBe(0);
     });
 
+    it('does not reset the backoff counter on a bare transport-level reconnect that never receives real Dhan data — an invalid/expired access token is rejected by Dhan on every attempt, so this must eventually give up instead of looping forever', async () => {
+      const limitedProvider = new DhanMarketDataProvider(
+        createCredentialProvider(),
+        wsClient,
+        reconnectOptions({ maxRetries: 1 }),
+        scheduler,
+        new FakeClock(),
+      );
+      await limitedProvider.connect();
+      expect(limitedProvider.isConnected()).toBe(true);
+
+      // Drop #1: no real Dhan data frame was ever received on this
+      // connection — exactly what happens when Dhan accepts the socket and
+      // then closes it because the query-param auth was rejected.
+      wsClient.simulateUnexpectedClose();
+      scheduler.fireAllTimeouts();
+      await Promise.resolve();
+      await Promise.resolve();
+      // Transport-level reconnect succeeded again — but since no real data
+      // ever arrived, the backoff counter must NOT have been reset.
+      expect(limitedProvider.isConnected()).toBe(true);
+
+      // Drop #2, same story — with maxRetries: 1, a second attempt that
+      // never resets the counter must exceed it and give up for good.
+      wsClient.simulateUnexpectedClose();
+      scheduler.fireAllTimeouts();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(limitedProvider.isConnected()).toBe(false);
+    });
+
+    it('resets the backoff counter once a real Dhan data frame is received, so a connection that later drops after being genuinely live gets a fresh retry budget', async () => {
+      const limitedProvider = new DhanMarketDataProvider(
+        createCredentialProvider(),
+        wsClient,
+        reconnectOptions({ maxRetries: 1 }),
+        scheduler,
+        new FakeClock(),
+      );
+      await limitedProvider.connect();
+      await limitedProvider.subscribe([NIFTY]);
+
+      // Drop #1, consuming one retry.
+      wsClient.simulateUnexpectedClose();
+      scheduler.fireAllTimeouts();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(limitedProvider.isConnected()).toBe(true);
+
+      // Real Dhan data arrives — proof of genuine auth — resetting the counter.
+      wsClient.simulateMessage(buildFullPacket(49081, 123.45));
+
+      // Drop #2 should now consume only its own single retry, not push the
+      // (already-exceeded, had it not reset) counter past maxRetries.
+      wsClient.simulateUnexpectedClose();
+      scheduler.fireAllTimeouts();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(limitedProvider.isConnected()).toBe(true);
+    });
+
     it('gives up after exceeding maxRetries and settles as DISCONNECTED', async () => {
       const limitedProvider = new DhanMarketDataProvider(
         createCredentialProvider(),

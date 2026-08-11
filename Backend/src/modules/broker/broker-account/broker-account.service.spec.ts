@@ -12,6 +12,7 @@ import { BrokerNotImplementedException } from '../registry/exceptions/broker-not
 import { BrokerAccountService } from './broker-account.service';
 import { BrokerAccountNotFoundException } from './exceptions/broker-account-not-found.exception';
 import { BrokerCredentialsUnreadableException } from './exceptions/broker-credentials-unreadable.exception';
+import { BrokerActivationPersistenceException } from './exceptions/broker-activation-persistence.exception';
 import type { IBrokerAccountRepository } from './repository/broker-account-repository.interface';
 import type { BrokerAccount } from './models/broker-account.model';
 
@@ -270,6 +271,27 @@ describe('BrokerAccountService', () => {
         'acc-1',
         'Stored credentials could not be read',
       );
+    });
+
+    it('surfaces a distinct, safe error when broker auth succeeds but persisting the active status fails', async () => {
+      repository.findById.mockResolvedValue(account());
+      repository.getCredentials.mockResolvedValue({
+        clientId: 'C1',
+        accessToken: 'T1',
+      });
+      repository.markActive.mockRejectedValue(
+        new Error('connection pool exhausted'),
+      );
+
+      await expect(service.activate('user-1', 'acc-1')).rejects.toThrow(
+        BrokerActivationPersistenceException,
+      );
+      expect(sessionManager.reconnectWithToken).toHaveBeenCalledWith(
+        'acc-1',
+        'T1',
+        'C1',
+      );
+      expect(eventBus.publish).not.toHaveBeenCalled();
     });
   });
 

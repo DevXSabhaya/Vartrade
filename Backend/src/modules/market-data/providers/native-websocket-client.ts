@@ -30,7 +30,38 @@ export class NativeWebSocketClient implements IWebSocketClient {
       socket.binaryType = 'arraybuffer';
       this.socket = socket;
 
+      let settled = false;
+      let closeInfo: WebSocketCloseInfo | null = null;
+
+      // The WHATWG WebSocket spec deliberately gives the 'error' event zero
+      // diagnostic detail (no code, no reason, no status) — the real cause
+      // (auth rejected, DNS failure, TLS failure, server-side close) only
+      // ever surfaces on the 'close' event that always follows it. Since
+      // 'error' typically fires first, rejecting immediately from it (the
+      // previous behavior) threw away that detail forever, producing
+      // exactly the unhelpful "WebSocket connection error for wss://..."
+      // logs this was debugged from. Deferring settlement by one microtask
+      // lets a same-tick 'close' populate `closeInfo` first, without ever
+      // blocking indefinitely — if 'close' never arrives (this codebase's
+      // existing error-only test), the deferred rejection still fires with
+      // whatever's available.
+      const settleWithError = (baseMessage: string): void => {
+        if (settled) return;
+        settled = true;
+        const detail = closeInfo
+          ? ` (closeCode=${closeInfo.code ?? 'unknown'}${
+              closeInfo.reason ? `, closeReason=${closeInfo.reason}` : ''
+            })`
+          : '';
+        const error = new MarketDataProviderException(
+          `${baseMessage}${detail}`,
+        );
+        this.errorHandler?.(error);
+        reject(error);
+      };
+
       socket.addEventListener('open', () => {
+        settled = true;
         this.openHandler?.();
         resolve();
       });
@@ -42,14 +73,20 @@ export class NativeWebSocketClient implements IWebSocketClient {
         this.messageHandler?.(data);
       });
       socket.addEventListener('close', (event: CloseEvent) => {
-        this.closeHandler?.({ code: event.code, reason: event.reason });
+        closeInfo = { code: event.code, reason: event.reason };
+        this.closeHandler?.(closeInfo);
+        if (!settled) {
+          queueMicrotask(() =>
+            settleWithError(`WebSocket connection closed for ${url}`),
+          );
+        }
       });
       socket.addEventListener('error', () => {
-        const error = new MarketDataProviderException(
-          `WebSocket connection error for ${url}`,
-        );
-        this.errorHandler?.(error);
-        reject(error);
+        if (!settled) {
+          queueMicrotask(() =>
+            settleWithError(`WebSocket connection error for ${url}`),
+          );
+        }
       });
     });
   }

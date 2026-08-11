@@ -1,14 +1,4 @@
 /**
- * DhanHQ v2 Live Market Feed WebSocket endpoint per its publicly documented
- * binary protocol (https://dhanhq.co/docs/v2/live-market-feed/). Not
- * exercised against the real feed in this environment (no live credentials,
- * and automated tests must never open a real connection) — verify against a
- * real/sandbox account before enabling Live market data, same caveat as
- * every other Dhan adapter in this codebase.
- */
-export const DHAN_MARKET_DATA_WS_URL = 'wss://api-feed.dhan.co';
-
-/**
  * Feed Response Codes, verified against DhanHQ's official Annexure
  * reference table (https://dhanhq.co/docs/v2/annexure/): 1=Index,
  * 2=Ticker, 4=Quote, 5=OI, 6=Prev Close, 7=Market Status, 8=Full,

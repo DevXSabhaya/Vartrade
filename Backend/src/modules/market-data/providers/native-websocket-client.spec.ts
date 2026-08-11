@@ -127,6 +127,36 @@ describe('NativeWebSocketClient', () => {
     expect(errors).toHaveLength(1);
   });
 
+  it('enriches the rejection with the close code/reason when a close event follows the error — the bare "error" event carries no diagnostic detail on its own', async () => {
+    const client = new NativeWebSocketClient();
+    const errors: Error[] = [];
+    client.onError((error) => errors.push(error));
+
+    const connectPromise = client.connect('wss://example.invalid/stream');
+    // A rejected handshake (e.g. bad auth) typically fires 'error' then
+    // 'close' with the real code/reason, both in the same synchronous tick.
+    fakeSocket?.emit('error', {});
+    fakeSocket?.emit('close', { code: 4001, reason: 'Invalid token' });
+
+    await expect(connectPromise).rejects.toThrow(MarketDataProviderException);
+    expect(errors).toHaveLength(1);
+    expect(errors[0].message).toContain('closeCode=4001');
+    expect(errors[0].message).toContain('closeReason=Invalid token');
+  });
+
+  it('rejects with the close code/reason even when no error event fires at all — a bare rejected close', async () => {
+    const client = new NativeWebSocketClient();
+    const errors: Error[] = [];
+    client.onError((error) => errors.push(error));
+
+    const connectPromise = client.connect('wss://example.invalid/stream');
+    fakeSocket?.emit('close', { code: 1006, reason: '' });
+
+    await expect(connectPromise).rejects.toThrow(MarketDataProviderException);
+    expect(errors).toHaveLength(1);
+    expect(errors[0].message).toContain('closeCode=1006');
+  });
+
   it('throws when sending while not open', () => {
     const client = new NativeWebSocketClient();
     expect(() => client.send('ping')).toThrow(MarketDataProviderException);

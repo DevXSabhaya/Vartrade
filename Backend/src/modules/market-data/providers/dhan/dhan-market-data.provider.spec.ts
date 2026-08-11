@@ -1,3 +1,4 @@
+import type { ConfigService } from '@core/config/config.service';
 import { MarketDataCredentialProvider } from '../../market-data-credential.provider';
 import type { ReconnectOptions } from '../../models/reconnect-options.model';
 import { MarketDataInstrument } from '../../models/market-data-instrument.model';
@@ -112,7 +113,18 @@ function createCredentialProvider(): MarketDataCredentialProvider {
         clientId: 'CLIENT1',
         accessToken: 'access-token-value',
       }),
+    getDiagnostics: () => ({
+      clientIdConfigured: true,
+      tokenConfigured: true,
+      tokenLength: 'access-token-value'.length,
+      tokenPrefix: 'acce',
+      tokenSuffix: 'alue',
+    }),
   } as unknown as MarketDataCredentialProvider;
+}
+
+function createConfigService(): ConfigService {
+  return { dhanWsUrl: 'wss://api-feed.dhan.co' } as unknown as ConfigService;
 }
 
 function reconnectOptions(
@@ -139,6 +151,7 @@ describe('DhanMarketDataProvider', () => {
     scheduler = new FakeTimerScheduler();
     provider = new DhanMarketDataProvider(
       createCredentialProvider(),
+      createConfigService(),
       wsClient,
       reconnectOptions(),
       scheduler,
@@ -155,19 +168,55 @@ describe('DhanMarketDataProvider', () => {
     expect(url.searchParams.get('token')).toBe('access-token-value');
     expect(url.searchParams.get('version')).toBe('2');
     expect(url.searchParams.get('authType')).toBe('2');
-    expect(provider.isConnected()).toBe(true);
+    // Transport-level only — see the "CONNECTING -> CONNECTED" test below
+    // for why `isConnected()` itself stays false until real Dhan data
+    // proves the connection genuinely authenticated.
+    expect(wsClient.isOpen()).toBe(true);
   });
 
-  it('notifies connection state changes through CONNECTING -> CONNECTED', async () => {
+  it('reads the WebSocket URL from ConfigService.dhanWsUrl, not a hardcoded constant', async () => {
+    const customConfig = {
+      dhanWsUrl: 'wss://custom-feed.example.invalid',
+    } as unknown as ConfigService;
+    const customProvider = new DhanMarketDataProvider(
+      createCredentialProvider(),
+      customConfig,
+      wsClient,
+      reconnectOptions(),
+      scheduler,
+      new FakeClock(),
+    );
+
+    await customProvider.connect();
+
+    expect(
+      wsClient.connectUrls[0].startsWith('wss://custom-feed.example.invalid'),
+    ).toBe(true);
+  });
+
+  it('stays CONNECTING (never CONNECTED) on a bare transport-level open — only a real Dhan data frame proves genuine authentication', async () => {
     const states: MarketDataConnectionState[] = [];
     provider.onConnectionStateChange((state) => states.push(state));
 
     await provider.connect();
 
+    expect(states).toEqual([MarketDataConnectionState.CONNECTING]);
+    expect(provider.isConnected()).toBe(false);
+  });
+
+  it('transitions CONNECTING -> CONNECTED only once a real Dhan data frame arrives', async () => {
+    const states: MarketDataConnectionState[] = [];
+    provider.onConnectionStateChange((state) => states.push(state));
+    await provider.connect();
+    await provider.subscribe([NIFTY]);
+
+    wsClient.simulateMessage(buildFullPacket(49081, 123.45));
+
     expect(states).toEqual([
       MarketDataConnectionState.CONNECTING,
       MarketDataConnectionState.CONNECTED,
     ]);
+    expect(provider.isConnected()).toBe(true);
   });
 
   it('subscribing before connect just tracks the instrument, sending nothing', async () => {
@@ -297,7 +346,7 @@ describe('DhanMarketDataProvider', () => {
       await Promise.resolve();
 
       expect(wsClient.connectUrls).toHaveLength(2);
-      expect(provider.isConnected()).toBe(true);
+      expect(wsClient.isOpen()).toBe(true);
       expect(wsClient.sentMessages.some((m) => m.includes('49081'))).toBe(true);
     });
 
@@ -320,13 +369,14 @@ describe('DhanMarketDataProvider', () => {
     it('does not reset the backoff counter on a bare transport-level reconnect that never receives real Dhan data — an invalid/expired access token is rejected by Dhan on every attempt, so this must eventually give up instead of looping forever', async () => {
       const limitedProvider = new DhanMarketDataProvider(
         createCredentialProvider(),
+        createConfigService(),
         wsClient,
         reconnectOptions({ maxRetries: 1 }),
         scheduler,
         new FakeClock(),
       );
       await limitedProvider.connect();
-      expect(limitedProvider.isConnected()).toBe(true);
+      expect(wsClient.isOpen()).toBe(true);
 
       // Drop #1: no real Dhan data frame was ever received on this
       // connection — exactly what happens when Dhan accepts the socket and
@@ -336,8 +386,10 @@ describe('DhanMarketDataProvider', () => {
       await Promise.resolve();
       await Promise.resolve();
       // Transport-level reconnect succeeded again — but since no real data
-      // ever arrived, the backoff counter must NOT have been reset.
-      expect(limitedProvider.isConnected()).toBe(true);
+      // ever arrived, the backoff counter must NOT have been reset, and
+      // `isConnected()` (genuine-auth semantics) must still be false.
+      expect(wsClient.isOpen()).toBe(true);
+      expect(limitedProvider.isConnected()).toBe(false);
 
       // Drop #2, same story — with maxRetries: 1, a second attempt that
       // never resets the counter must exceed it and give up for good.
@@ -346,12 +398,14 @@ describe('DhanMarketDataProvider', () => {
       await Promise.resolve();
       await Promise.resolve();
 
+      expect(wsClient.isOpen()).toBe(false);
       expect(limitedProvider.isConnected()).toBe(false);
     });
 
     it('resets the backoff counter once a real Dhan data frame is received, so a connection that later drops after being genuinely live gets a fresh retry budget', async () => {
       const limitedProvider = new DhanMarketDataProvider(
         createCredentialProvider(),
+        createConfigService(),
         wsClient,
         reconnectOptions({ maxRetries: 1 }),
         scheduler,
@@ -365,10 +419,11 @@ describe('DhanMarketDataProvider', () => {
       scheduler.fireAllTimeouts();
       await Promise.resolve();
       await Promise.resolve();
-      expect(limitedProvider.isConnected()).toBe(true);
+      expect(wsClient.isOpen()).toBe(true);
 
       // Real Dhan data arrives — proof of genuine auth — resetting the counter.
       wsClient.simulateMessage(buildFullPacket(49081, 123.45));
+      expect(limitedProvider.isConnected()).toBe(true);
 
       // Drop #2 should now consume only its own single retry, not push the
       // (already-exceeded, had it not reset) counter past maxRetries.
@@ -377,12 +432,13 @@ describe('DhanMarketDataProvider', () => {
       await Promise.resolve();
       await Promise.resolve();
 
-      expect(limitedProvider.isConnected()).toBe(true);
+      expect(wsClient.isOpen()).toBe(true);
     });
 
     it('gives up after exceeding maxRetries and settles as DISCONNECTED', async () => {
       const limitedProvider = new DhanMarketDataProvider(
         createCredentialProvider(),
+        createConfigService(),
         wsClient,
         reconnectOptions({ maxRetries: 1 }),
         scheduler,

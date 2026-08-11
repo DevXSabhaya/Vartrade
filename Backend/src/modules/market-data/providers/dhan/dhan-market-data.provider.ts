@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@core/config/config.service';
 import { MarketDataCredentialProvider } from '../../market-data-credential.provider';
 import { CLOCK } from '@shared/clock/clock.constants';
 import type { IClock } from '@shared/clock/clock.interface';
@@ -18,7 +19,6 @@ import type {
 } from '../websocket-client.interface';
 import {
   DHAN_FEED_RESPONSE_CODE_OI,
-  DHAN_MARKET_DATA_WS_URL,
   DHAN_MAX_INSTRUMENTS_PER_REQUEST,
   DHAN_REQUEST_CODE_SUBSCRIBE_FULL,
   DHAN_REQUEST_CODE_UNSUBSCRIBE_FULL,
@@ -57,6 +57,16 @@ import { normalizeDhanTick } from './dhan-tick.normalizer';
 export class DhanMarketDataProvider implements IMarketDataProvider {
   private readonly logger = new Logger(DhanMarketDataProvider.name);
   private state = MarketDataConnectionState.DISCONNECTED;
+  /**
+   * True once the WebSocket transport handshake itself succeeded (an
+   * 'open' event was received) — distinct from `state === CONNECTED`,
+   * which now means "genuinely authenticated," see `markConnectionLive()`.
+   * `handleUnexpectedDisconnect` keys off this, not `state`, so a
+   * connection that opens and then gets immediately rejected by Dhan
+   * (before ever proving itself live) still correctly triggers a
+   * reconnect instead of being silently ignored.
+   */
+  private transportOpen = false;
   private readonly instruments = new Map<string, MarketDataInstrument>();
   private sequence = 0;
   private reconnectAttempts = 0;
@@ -71,6 +81,7 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
 
   constructor(
     private readonly credentialProvider: MarketDataCredentialProvider,
+    private readonly configService: ConfigService,
     @Inject(MARKET_DATA_WEBSOCKET_CLIENT)
     private readonly wsClient: IWebSocketClient,
     @Inject(MARKET_DATA_RECONNECT_OPTIONS)
@@ -82,8 +93,15 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
   async connect(): Promise<void> {
     this.disconnectRequested = false;
     this.setState(MarketDataConnectionState.CONNECTING);
+    // Safe diagnostics only — never the token itself. Logged on every
+    // attempt so a misconfigured/stale/whitespace-padded env value in
+    // production is visible immediately without anyone needing the real
+    // secret to debug it.
     this.logger.log(
-      JSON.stringify({ event: 'market_data.dhan.connect_attempt' }),
+      JSON.stringify({
+        event: 'market_data.dhan.connect_attempt',
+        ...this.credentialProvider.getDiagnostics(),
+      }),
     );
 
     const credentials = await this.credentialProvider.getCredentials();
@@ -100,26 +118,31 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
 
     await this.wsClient.connect(url);
 
-    // Deliberately NOT resetting reconnectAttempts here: a successful
-    // transport-level connect only proves the TCP/TLS handshake worked —
-    // DhanHQ's feed accepts the socket and then closes it asynchronously if
-    // the query-param auth (clientId/token) is rejected, with no
-    // synchronous ack either way (see class docstring). Resetting the
-    // backoff counter on every such "connect" — as this used to do — meant
-    // an invalid/expired DHAN_ACCESS_TOKEN produced an infinite
-    // connect->reject->reconnect loop that never reached maxRetries: every
-    // cycle looked like a fresh success right up until Dhan silently closed
-    // it again. The counter is now only reset in `handleRawMessage` once a
-    // real Dhan data frame actually arrives — proof the connection is
-    // genuinely authenticated, not just transport-open.
-    this.setState(MarketDataConnectionState.CONNECTED);
-    this.logger.log(JSON.stringify({ event: 'market_data.dhan.connected' }));
+    // The transport (TCP/TLS/WS-upgrade) handshake succeeded — but this is
+    // NOT the same as Dhan having accepted the clientId/token query-param
+    // auth. Dhan gives no synchronous ack either way: an invalid/expired
+    // token still lets the socket open, then gets silently closed moments
+    // later once Dhan validates it server-side (see class docstring). So:
+    //  - `transportOpen` (used by handleUnexpectedDisconnect to decide
+    //    whether to reconnect) flips true here.
+    //  - `state` stays CONNECTING, and "market-data.connected" is NOT
+    //    logged yet — both only happen in `markConnectionLive()`, once a
+    //    real Dhan data frame actually arrives. Emitting CONNECTED here (as
+    //    this used to do) is exactly what made the previous production logs
+    //    misleading: "market-data.connected" immediately followed by
+    //    "market_data.dhan.disconnected" for a connection that was never
+    //    actually authenticated.
+    this.transportOpen = true;
+    this.logger.log(
+      JSON.stringify({ event: 'market_data.dhan.transport_open' }),
+    );
     this.startHeartbeatSignal();
     this.resubscribeAll();
   }
 
   async disconnect(): Promise<void> {
     this.disconnectRequested = true;
+    this.transportOpen = false;
     this.clearReconnectTimer();
     this.clearHeartbeatSignal();
     await this.wsClient.disconnect();
@@ -308,7 +331,20 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
     }
   }
 
+  /**
+   * The strongest available proof this connection is genuinely
+   * authenticated: Dhan only ever sends real market-data frames over an
+   * accepted connection. This is therefore the only place `state`
+   * transitions to CONNECTED (and "market-data.connected" logs) and the
+   * only place the reconnect backoff counter resets — see `connect()`'s
+   * and `scheduleReconnect()`'s docstrings for why a bare transport-level
+   * open was not a safe signal for either.
+   */
   private markConnectionLive(): void {
+    if (this.state !== MarketDataConnectionState.CONNECTED) {
+      this.setState(MarketDataConnectionState.CONNECTED);
+      this.logger.log(JSON.stringify({ event: 'market_data.dhan.connected' }));
+    }
     if (this.reconnectAttempts !== 0) {
       this.logger.log(
         JSON.stringify({
@@ -320,9 +356,14 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
     }
   }
 
-  /** Only auto-reconnects a connection that was genuinely CONNECTED and then
-   * dropped — an error/close during the initial connect() attempt is left
-   * for that call's own caller to handle. */
+  /** Only auto-reconnects a connection whose transport genuinely opened and
+   * then dropped — an error/close during the initial connect() attempt's
+   * own handshake (before `transportOpen` is ever set) is left for that
+   * call's own caller to handle. Keyed off `transportOpen`, not `state`:
+   * `state` may still be CONNECTING (not yet CONNECTED) at the moment Dhan
+   * rejects an invalid/expired token, since that only happens once real
+   * data proves the connection live — but the transport genuinely did open
+   * and must still trigger a reconnect. */
   private handleUnexpectedDisconnect(
     closeInfo?: WebSocketCloseInfo,
     error?: Error,
@@ -330,12 +371,14 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
     if (this.disconnectRequested) {
       return;
     }
-    if (this.state !== MarketDataConnectionState.CONNECTED) {
+    if (!this.transportOpen) {
       return;
     }
+    this.transportOpen = false;
     this.logger.warn(
       JSON.stringify({
         event: 'market_data.dhan.disconnected',
+        wasAuthenticated: this.state === MarketDataConnectionState.CONNECTED,
         closeCode: closeInfo?.code ?? null,
         closeReason: closeInfo?.reason ?? null,
         errorName: error?.name ?? null,
@@ -403,6 +446,10 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
       clientId,
       authType: '2',
     });
-    return `${DHAN_MARKET_DATA_WS_URL}?${params.toString()}`;
+    // `ConfigService.dhanWsUrl` (env `DHAN_WS_URL`, validated in
+    // env.validation.ts) — not a separate hardcoded constant, which
+    // previously ignored any operator override entirely despite the env
+    // var being documented and validated as if it mattered.
+    return `${this.configService.dhanWsUrl}?${params.toString()}`;
   }
 }

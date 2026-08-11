@@ -164,6 +164,11 @@ export class MarketDataService implements OnModuleInit, OnModuleDestroy {
     return this.lastTickByInstrument.get(instrumentToken) ?? null;
   }
 
+  /** Every instrument currently subscribed by at least one subscriber — used by `/market-data/health` to report exactly what this process is listening to right now. */
+  getSubscribedInstruments(): readonly MarketDataInstrument[] {
+    return this.subscriptionManager.getSubscribedInstruments();
+  }
+
   getSubscriberCount(instrumentToken: string): number {
     if (!this.subscriptionManager.isSubscribed(instrumentToken)) {
       throw new UnknownInstrumentSubscriptionException(

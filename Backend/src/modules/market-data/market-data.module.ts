@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@core/config/config.service';
+import { AuthModule } from '@modules/auth/auth.module';
+import { MarketDataController } from './market-data.controller';
 import { CLOCK } from '@shared/clock/clock.constants';
 import { SystemClock } from '@shared/clock/system-clock';
 import { TIMER_SCHEDULER } from '@shared/scheduler/timer-scheduler.constants';
@@ -36,7 +38,8 @@ import type { IMarketDataProvider } from './interfaces/market-data-provider.inte
  * broker.
  */
 @Module({
-  imports: [],
+  imports: [AuthModule],
+  controllers: [MarketDataController],
   providers: [
     MarketDataCredentialProvider,
     SubscriptionManager,

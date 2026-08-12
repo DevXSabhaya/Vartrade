@@ -221,25 +221,48 @@ export class DhanAuthService {
   }
 
   private async doGenerate(): Promise<string> {
+    const dhanClientId = this.configService.dhanClientId;
+    const pin = this.configService.dhanClientPin;
+    const totpSecret = this.configService.dhanTotpSecret;
+    const diagnostics = {
+      dhanClientIdConfigured: dhanClientId.trim() !== '',
+      pinConfigured: pin.trim() !== '',
+      totpSecretConfigured: totpSecret.trim() !== '',
+      serverTime: new Date(this.clock.now().getTime()).toISOString(),
+    };
     this.logger.log(
-      JSON.stringify({ event: 'dhan.auth.token_generation_started' }),
+      JSON.stringify({
+        event: 'dhan.auth.token_generation_started',
+        ...diagnostics,
+      }),
     );
+    let httpStatus: number | undefined;
     try {
       const totp = this.generateTOTP();
+      this.logger.log(
+        JSON.stringify({
+          event: 'dhan.auth.totp_generated',
+          generatedTotpLength: totp.length,
+          generatedTotpValidFormat: /^\d{6}$/.test(totp),
+        }),
+      );
+      // Dhan's generateAccessToken endpoint requires dhanClientId/pin/totp as
+      // URL query parameters, not a JSON body — a JSON body is rejected with
+      // HTTP 400. See https://dhanhq.co/docs/v2/authentication/.
+      const query = new URLSearchParams({
+        dhanClientId: dhanClientId.trim(),
+        pin: pin.trim(),
+        totp,
+      });
       const response = await this.httpClient.request<unknown>({
         method: 'POST',
-        url: `${DHAN_AUTH_BASE_URL}${DHAN_GENERATE_ACCESS_TOKEN_PATH}`,
+        url: `${DHAN_AUTH_BASE_URL}${DHAN_GENERATE_ACCESS_TOKEN_PATH}?${query.toString()}`,
         headers: {
-          'Content-Type': 'application/json',
           Accept: 'application/json',
-        },
-        body: {
-          dhanClientId: this.configService.dhanClientId,
-          pin: this.configService.dhanClientPin,
-          totp,
         },
         timeoutMs: DHAN_AUTH_HTTP_TIMEOUT_MS,
       });
+      httpStatus = response.status;
 
       const parsed = this.parseResponse(response.status, response.body);
       this.accessToken = parsed.accessToken;
@@ -249,6 +272,7 @@ export class DhanAuthService {
       this.logger.log(
         JSON.stringify({
           event: 'dhan.auth.token_generation_success',
+          tokenGenerationHTTPStatus: httpStatus,
           expiresAt: parsed.expiresAt.toISOString(),
           expirySource: parsed.expirySource,
         }),
@@ -264,9 +288,14 @@ export class DhanAuthService {
       this.logger.error(
         JSON.stringify({
           event: 'dhan.auth.token_generation_failed',
+          ...diagnostics,
+          tokenGenerationHTTPStatus: httpStatus ?? null,
           consecutiveFailures: this.consecutiveFailures,
           nextRetryDelayMs: delay,
           errorName: error instanceof Error ? error.name : 'UnknownError',
+          sanitizedErrorMessage: this.sanitizeErrorMessage(
+            error instanceof Error ? error.message : 'unknown error',
+          ),
         }),
       );
       throw error instanceof DhanAuthUnavailableException
@@ -277,6 +306,11 @@ export class DhanAuthService {
             }`,
           );
     }
+  }
+
+  /** Strips anything resembling a token/secret from an error message before it's logged. */
+  private sanitizeErrorMessage(message: string): string {
+    return message.replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[redacted-jwt]');
   }
 
   private parseResponse(status: number, body: unknown): ParsedAccessToken {

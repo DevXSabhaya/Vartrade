@@ -57,12 +57,12 @@ describe('DhanAuthService', () => {
       expect(httpClient.request).toHaveBeenCalledTimes(1);
       const call = httpClient.request.mock.calls[0][0];
       expect(call.method).toBe('POST');
-      expect(call.url).toBe('https://auth.dhan.co/app/generateAccessToken');
-      const body = call.body as Record<string, unknown>;
-      expect(body.dhanClientId).toBe('CLIENT1');
-      expect(body.pin).toBe('1234');
-      expect(typeof body.totp).toBe('string');
-      expect(body.totp as string).toHaveLength(6);
+      expect(call.url.startsWith('https://auth.dhan.co/app/generateAccessToken?')).toBe(true);
+      const query = new URLSearchParams(call.url.split('?')[1]);
+      expect(query.get('dhanClientId')).toBe('CLIENT1');
+      expect(query.get('pin')).toBe('1234');
+      expect(query.get('totp')).toHaveLength(6);
+      expect(call.body).toBeUndefined();
     });
 
     it('reuses the in-memory token on a subsequent call instead of generating again', async () => {

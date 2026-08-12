@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@core/config/config.service';
 import { MarketDataCredentialProvider } from '../../market-data-credential.provider';
+import { DhanAuthService } from '../../dhan-auth/dhan-auth.service';
 import { CLOCK } from '@shared/clock/clock.constants';
 import type { IClock } from '@shared/clock/clock.interface';
 import { TIMER_SCHEDULER } from '@shared/scheduler/timer-scheduler.constants';
@@ -28,6 +29,9 @@ import { normalizeDhanTick } from './dhan-tick.normalizer';
 
 /** How often `market_data.dhan.tick_received` may log for the same instrument — a diagnostic proof-of-life, never a per-tick production log. */
 const TICK_LOG_THROTTLE_MS = 5_000;
+
+/** How often the proactive Dhan-auth-token renewal check runs — comfortably more frequent than TOKEN_EXPIRY_SAFETY_MARGIN_MS so a token never actually expires in production before this catches it. No-ops (via DhanAuthService.renewIfRequired) whenever TOTP auth isn't configured or the token still has headroom. */
+const AUTH_RENEWAL_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 
 /**
  * Production-shaped DhanHQ v2 Live Market Feed adapter. The actual transport
@@ -78,6 +82,15 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
   private disconnectRequested = false;
   private reconnectTimerHandle: unknown = null;
   private heartbeatIntervalHandle: unknown = null;
+  private authRenewalIntervalHandle: unknown = null;
+  /**
+   * Set whenever `handleUnexpectedDisconnect` concludes the transport
+   * dropped before ever proving itself authenticated (see that method's
+   * docstring) — i.e. a likely bad/expired token — and cleared once the
+   * subsequent reconnect genuinely goes live. Only used to know whether to
+   * emit `dhan.auth.reconnect_success`, purely a logging concern.
+   */
+  private authFailureRecoveryPending = false;
 
   private tickHandler: ((tick: Tick) => void) | null = null;
   private heartbeatHandler: (() => void) | null = null;
@@ -87,6 +100,7 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
   constructor(
     private readonly credentialProvider: MarketDataCredentialProvider,
     private readonly configService: ConfigService,
+    private readonly dhanAuthService: DhanAuthService,
     @Inject(MARKET_DATA_WEBSOCKET_CLIENT)
     private readonly wsClient: IWebSocketClient,
     @Inject(MARKET_DATA_RECONNECT_OPTIONS)
@@ -109,10 +123,16 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
       }),
     );
 
-    const credentials = await this.credentialProvider.getCredentials();
+    // The access token now comes from DhanAuthService — either a freshly
+    // (or previously) TOTP-generated token, or the legacy static
+    // DHAN_ACCESS_TOKEN, entirely transparently to this method. Throws
+    // DhanAuthUnavailableException if neither path can produce one; this
+    // deliberately propagates rather than falling back to mock data or a
+    // stale token (see DhanAuthService's class docstring).
+    const accessToken = await this.dhanAuthService.getValidAccessToken();
     const url = this.buildConnectionUrl(
-      credentials.clientId,
-      credentials.accessToken,
+      this.configService.dhanClientId,
+      accessToken,
     );
 
     this.wsClient.onMessage((data) => this.handleRawMessage(data));
@@ -142,6 +162,7 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
       JSON.stringify({ event: 'market_data.dhan.transport_open' }),
     );
     this.startHeartbeatSignal();
+    this.startAuthRenewalTimer();
     this.resubscribeAll();
   }
 
@@ -150,6 +171,7 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
     this.transportOpen = false;
     this.clearReconnectTimer();
     this.clearHeartbeatSignal();
+    this.clearAuthRenewalTimer();
     await this.wsClient.disconnect();
     this.setState(MarketDataConnectionState.DISCONNECTED);
   }
@@ -225,11 +247,102 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
     }
   }
 
+  /**
+   * Proactively renews the Dhan auth token well before it actually expires
+   * (DhanAuthService.renewIfRequired handles the "is it actually needed"
+   * check and the safety margin) and, only when the token genuinely
+   * changed, tears down and re-establishes the WebSocket with the new
+   * token — the exact flow: old token -> close old WS safely -> create WS
+   * with new token -> authenticate -> subscribe existing instruments ->
+   * resume real market data. No-ops entirely (no timer even started) when
+   * TOTP auth isn't configured, so the legacy static-token deployment path
+   * behaves exactly as before.
+   */
+  private startAuthRenewalTimer(): void {
+    if (!this.dhanAuthService.isTotpAuthConfigured()) {
+      return;
+    }
+    if (this.authRenewalIntervalHandle !== null) {
+      return;
+    }
+    this.authRenewalIntervalHandle = this.scheduler.setInterval(() => {
+      void this.checkAndRenewToken();
+    }, AUTH_RENEWAL_CHECK_INTERVAL_MS);
+  }
+
+  private clearAuthRenewalTimer(): void {
+    if (this.authRenewalIntervalHandle !== null) {
+      this.scheduler.clearInterval(this.authRenewalIntervalHandle);
+      this.authRenewalIntervalHandle = null;
+    }
+  }
+
+  private async checkAndRenewToken(): Promise<void> {
+    try {
+      const renewed = await this.dhanAuthService.renewIfRequired();
+      if (!renewed) {
+        return;
+      }
+      this.logger.log(
+        JSON.stringify({
+          event: 'dhan.auth.reconnect_started',
+          reason: 'proactive_token_renewal',
+        }),
+      );
+      await this.reconnectWithFreshToken();
+      this.logger.log(
+        JSON.stringify({
+          event: 'dhan.auth.reconnect_success',
+          reason: 'proactive_token_renewal',
+        }),
+      );
+    } catch (error) {
+      // A failed proactive renewal is not fatal by itself — the current
+      // token (if still within its safety margin) keeps working, and the
+      // next scheduled check tries again. If the token has actually
+      // expired by then, the WS will disconnect on its own and
+      // handleUnexpectedDisconnect's auth-failure path takes over.
+      this.logger.error(
+        JSON.stringify({
+          event: 'dhan.auth.token_generation_failed',
+          context: 'proactive_renewal',
+          errorName: error instanceof Error ? error.name : 'UnknownError',
+        }),
+      );
+    }
+  }
+
+  /** OLD TOKEN -> close old WS safely -> create WS with NEW TOKEN -> authenticate -> subscribe existing instruments -> resume real market data. Reuses connect()'s own resubscribeAll() call, since `this.instruments` is untouched by a disconnect/reconnect cycle. */
+  private async reconnectWithFreshToken(): Promise<void> {
+    this.clearReconnectTimer();
+    this.clearHeartbeatSignal();
+    this.clearAuthRenewalTimer();
+    const wasDisconnectRequested = this.disconnectRequested;
+    this.disconnectRequested = true;
+    this.transportOpen = false;
+    await this.wsClient.disconnect();
+    this.disconnectRequested = wasDisconnectRequested;
+    this.setState(MarketDataConnectionState.RECONNECTING);
+    await this.connect();
+  }
+
   private resubscribeAll(): void {
     if (this.instruments.size === 0) {
       return;
     }
+    this.logger.log(
+      JSON.stringify({
+        event: 'dhan.market_data.resubscription_started',
+        instrumentCount: this.instruments.size,
+      }),
+    );
     this.sendSubscribeFrames(Array.from(this.instruments.values()));
+    this.logger.log(
+      JSON.stringify({
+        event: 'dhan.market_data.resubscription_completed',
+        instrumentCount: this.instruments.size,
+      }),
+    );
   }
 
   private sendSubscribeFrames(
@@ -395,6 +508,15 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
       );
       this.reconnectAttempts = 0;
     }
+    if (this.authFailureRecoveryPending) {
+      this.authFailureRecoveryPending = false;
+      this.logger.log(
+        JSON.stringify({
+          event: 'dhan.auth.reconnect_success',
+          reason: 'authentication_failure_recovery',
+        }),
+      );
+    }
   }
 
   /** Only auto-reconnects a connection whose transport genuinely opened and
@@ -416,10 +538,11 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
       return;
     }
     this.transportOpen = false;
+    const wasAuthenticated = this.state === MarketDataConnectionState.CONNECTED;
     this.logger.warn(
       JSON.stringify({
         event: 'market_data.dhan.disconnected',
-        wasAuthenticated: this.state === MarketDataConnectionState.CONNECTED,
+        wasAuthenticated,
         closeCode: closeInfo?.code ?? null,
         closeReason: closeInfo?.reason ?? null,
         errorName: error?.name ?? null,
@@ -427,6 +550,24 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
       }),
     );
     this.clearHeartbeatSignal();
+    this.clearAuthRenewalTimer();
+
+    // A transport that dropped without ever proving itself authenticated
+    // (see this method's own docstring for why `state` rather than a
+    // dedicated flag is the right signal) is the strongest available proof
+    // Dhan rejected the token — force DhanAuthService to regenerate rather
+    // than have the next connect() attempt reuse the same rejected token.
+    if (!wasAuthenticated) {
+      this.dhanAuthService.handleAuthenticationFailure();
+      this.authFailureRecoveryPending = true;
+      this.logger.warn(
+        JSON.stringify({
+          event: 'dhan.auth.reconnect_started',
+          reason: 'authentication_failure_detected',
+        }),
+      );
+    }
+
     this.scheduleReconnect();
   }
 

@@ -46,6 +46,23 @@ export class ConfigService {
     return this.nestConfigService.get('DHAN_ACCESS_TOKEN', { infer: true });
   }
 
+  /** Dhan trading-account PIN — used only by DhanAuthService's automatic TOTP-based access-token generation. Never logged. */
+  get dhanClientPin(): string {
+    return this.nestConfigService.get('DHAN_CLIENT_PIN', { infer: true });
+  }
+
+  /** Base32 TOTP secret issued by Dhan's web console — used only by DhanAuthService. Never logged. */
+  get dhanTotpSecret(): string {
+    return this.nestConfigService.get('DHAN_TOTP_SECRET', { infer: true });
+  }
+
+  /** True only when both DHAN_CLIENT_PIN and DHAN_TOTP_SECRET are configured — the full automatic-auth path DhanAuthService needs. */
+  get hasDhanTotpAuthCredentials(): boolean {
+    return (
+      this.dhanClientPin.trim() !== '' && this.dhanTotpSecret.trim() !== ''
+    );
+  }
+
   get dhanRestUrl(): string {
     return this.nestConfigService.get('DHAN_REST_URL', { infer: true });
   }

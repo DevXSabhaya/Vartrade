@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+﻿import { Logger } from '@nestjs/common';
 import type { ConfigService } from '@core/config/config.service';
 import { MarketDataCredentialProvider } from '../../market-data-credential.provider';
 import type { ReconnectOptions } from '../../models/reconnect-options.model';
@@ -11,6 +11,7 @@ import type {
   WebSocketCloseInfo,
 } from '../websocket-client.interface';
 import { DhanMarketDataProvider } from './dhan-market-data.provider';
+import type { DhanAuthService } from '../../dhan-auth/dhan-auth.service';
 import {
   DHAN_FEED_RESPONSE_CODE_FULL,
   DHAN_FEED_RESPONSE_CODE_OI,
@@ -125,7 +126,22 @@ function createCredentialProvider(): MarketDataCredentialProvider {
 }
 
 function createConfigService(): ConfigService {
-  return { dhanWsUrl: 'wss://api-feed.dhan.co' } as unknown as ConfigService;
+  return {
+    dhanWsUrl: 'wss://api-feed.dhan.co',
+    dhanClientId: 'CLIENT1',
+  } as unknown as ConfigService;
+}
+
+function createDhanAuthService(
+  overrides: Partial<DhanAuthService> = {},
+): DhanAuthService {
+  return {
+    isTotpAuthConfigured: () => false,
+    getValidAccessToken: () => Promise.resolve('access-token-value'),
+    renewIfRequired: () => Promise.resolve(false),
+    handleAuthenticationFailure: () => undefined,
+    ...overrides,
+  } as unknown as DhanAuthService;
 }
 
 function reconnectOptions(
@@ -153,6 +169,7 @@ describe('DhanMarketDataProvider', () => {
     provider = new DhanMarketDataProvider(
       createCredentialProvider(),
       createConfigService(),
+      createDhanAuthService(),
       wsClient,
       reconnectOptions(),
       scheduler,
@@ -182,6 +199,7 @@ describe('DhanMarketDataProvider', () => {
     const customProvider = new DhanMarketDataProvider(
       createCredentialProvider(),
       customConfig,
+      createDhanAuthService(),
       wsClient,
       reconnectOptions(),
       scheduler,
@@ -285,6 +303,7 @@ describe('DhanMarketDataProvider', () => {
     const throttledProvider = new DhanMarketDataProvider(
       createCredentialProvider(),
       createConfigService(),
+      createDhanAuthService(),
       wsClient,
       reconnectOptions(),
       scheduler,
@@ -387,6 +406,82 @@ describe('DhanMarketDataProvider', () => {
       expect(wsClient.sentMessages.some((m) => m.includes('49081'))).toBe(true);
     });
 
+    it('calls DhanAuthService.handleAuthenticationFailure when the transport drops before ever proving itself authenticated', async () => {
+      const handleAuthenticationFailure = jest.fn();
+      const authedProvider = new DhanMarketDataProvider(
+        createCredentialProvider(),
+        createConfigService(),
+        createDhanAuthService({ handleAuthenticationFailure }),
+        wsClient,
+        reconnectOptions(),
+        scheduler,
+        new FakeClock(),
+      );
+      await authedProvider.connect();
+      // Never sent a real Dhan data frame, so `state` never reached
+      // CONNECTED — this must read as a likely bad/expired token.
+
+      wsClient.simulateUnexpectedClose();
+
+      expect(handleAuthenticationFailure).toHaveBeenCalledTimes(1);
+    });
+
+    it('does NOT call handleAuthenticationFailure when a genuinely live connection later drops', async () => {
+      const handleAuthenticationFailure = jest.fn();
+      const authedProvider = new DhanMarketDataProvider(
+        createCredentialProvider(),
+        createConfigService(),
+        createDhanAuthService({ handleAuthenticationFailure }),
+        wsClient,
+        reconnectOptions(),
+        scheduler,
+        new FakeClock(),
+      );
+      await authedProvider.connect();
+      await authedProvider.subscribe([NIFTY]);
+      wsClient.simulateMessage(buildFullPacket(49081, 100));
+      expect(authedProvider.isConnected()).toBe(true);
+
+      wsClient.simulateUnexpectedClose();
+
+      expect(handleAuthenticationFailure).not.toHaveBeenCalled();
+    });
+
+    it('proactively renews and reconnects-with-resubscribe when DhanAuthService.renewIfRequired reports a token change', async () => {
+      const renewIfRequired = jest.fn().mockResolvedValue(true);
+      const authedProvider = new DhanMarketDataProvider(
+        createCredentialProvider(),
+        createConfigService(),
+        createDhanAuthService({
+          isTotpAuthConfigured: () => true,
+          renewIfRequired,
+        }),
+        wsClient,
+        reconnectOptions(),
+        scheduler,
+        new FakeClock(),
+      );
+      await authedProvider.connect();
+      await authedProvider.subscribe([NIFTY]);
+      wsClient.simulateMessage(buildFullPacket(49081, 100));
+      wsClient.sentMessages = [];
+      const connectCountBefore = wsClient.connectUrls.length;
+
+      // Fire the proactive-renewal interval registered by startAuthRenewalTimer.
+      scheduler.fireAllIntervals();
+      // The renewal -> reconnect -> resubscribe chain crosses several real
+      // await boundaries (renewIfRequired, wsClient.disconnect, connect,
+      // wsClient.connect) — flush enough microtask ticks for all of them.
+      for (let i = 0; i < 10; i += 1) {
+        await Promise.resolve();
+      }
+
+      expect(renewIfRequired).toHaveBeenCalled();
+      expect(wsClient.connectUrls.length).toBeGreaterThan(connectCountBefore);
+      // Resubscribed the previously-tracked instrument on the fresh connection.
+      expect(wsClient.sentMessages.some((m) => m.includes('49081'))).toBe(true);
+    });
+
     it('does not reconnect on a close that happens during the initial connect attempt', async () => {
       wsClient.shouldFailConnect = true;
       await expect(provider.connect()).rejects.toThrow();
@@ -407,6 +502,7 @@ describe('DhanMarketDataProvider', () => {
       const limitedProvider = new DhanMarketDataProvider(
         createCredentialProvider(),
         createConfigService(),
+        createDhanAuthService(),
         wsClient,
         reconnectOptions({ maxRetries: 1 }),
         scheduler,
@@ -443,6 +539,7 @@ describe('DhanMarketDataProvider', () => {
       const limitedProvider = new DhanMarketDataProvider(
         createCredentialProvider(),
         createConfigService(),
+        createDhanAuthService(),
         wsClient,
         reconnectOptions({ maxRetries: 1 }),
         scheduler,
@@ -476,6 +573,7 @@ describe('DhanMarketDataProvider', () => {
       const limitedProvider = new DhanMarketDataProvider(
         createCredentialProvider(),
         createConfigService(),
+        createDhanAuthService(),
         wsClient,
         reconnectOptions({ maxRetries: 1 }),
         scheduler,

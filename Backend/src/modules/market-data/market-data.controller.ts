@@ -2,6 +2,8 @@ import { Controller, Get, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '@modules/auth/guards/jwt-auth.guard';
 import { MarketDataService } from './market-data.service';
 import { MarketDataConnectionState } from './models/market-data-connection-state.enum';
+import { DhanAuthService } from './dhan-auth/dhan-auth.service';
+import type { DhanAuthHealth } from './dhan-auth/dhan-auth-health.model';
 
 interface MarketDataSubscriptionSummary {
   readonly instrumentToken: string;
@@ -30,6 +32,19 @@ interface MarketDataHealthResponseBody {
   readonly heartbeatAgeMs: number | null;
   readonly latencyMs: number | null;
   readonly status: 'HEALTHY' | 'DEGRADED' | 'DISCONNECTED';
+  /**
+   * DhanAuthService's own state — never the token itself. `connection` is
+   * derived from the same `authenticated` signal above (Dhan auth and the
+   * WS connection are inherently coupled: an auth failure always shows up
+   * as a disconnect), reported separately here for a clearer top-level
+   * "is Dhan auth actually the problem" signal on the frontend.
+   */
+  readonly dhanAuth: {
+    readonly connection: 'CONNECTED' | 'DISCONNECTED';
+    readonly credentialState: DhanAuthHealth['tokenStatus'];
+    readonly authMode: DhanAuthHealth['authMode'];
+    readonly configured: boolean;
+  };
 }
 
 /**
@@ -44,7 +59,10 @@ interface MarketDataHealthResponseBody {
 @Controller('market-data')
 @UseGuards(JwtAuthGuard)
 export class MarketDataController {
-  constructor(private readonly marketDataService: MarketDataService) {}
+  constructor(
+    private readonly marketDataService: MarketDataService,
+    private readonly dhanAuthService: DhanAuthService,
+  ) {}
 
   @Get('health')
   health(): MarketDataHealthResponseBody {
@@ -91,6 +109,19 @@ export class MarketDataController {
       heartbeatAgeMs: health.heartbeatAgeMs,
       latencyMs: health.latencyMs,
       status,
+      dhanAuth: this.buildDhanAuthSummary(authenticated),
+    };
+  }
+
+  private buildDhanAuthSummary(
+    authenticated: boolean,
+  ): MarketDataHealthResponseBody['dhanAuth'] {
+    const authHealth = this.dhanAuthService.getHealth();
+    return {
+      connection: authenticated ? 'CONNECTED' : 'DISCONNECTED',
+      credentialState: authHealth.tokenStatus,
+      authMode: authHealth.authMode,
+      configured: authHealth.configured,
     };
   }
 }

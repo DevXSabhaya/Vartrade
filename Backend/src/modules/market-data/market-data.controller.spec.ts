@@ -5,6 +5,8 @@ import { MarketDataConnectionState } from './models/market-data-connection-state
 import { MarketDataProviderType } from './models/market-data-provider-type.enum';
 import { Tick } from './models/tick.model';
 import type { MarketDataHealth } from './models/market-data-health.model';
+import type { DhanAuthService } from './dhan-auth/dhan-auth.service';
+import type { DhanAuthHealth } from './dhan-auth/dhan-auth-health.model';
 
 const NIFTY = new MarketDataInstrument('NSE_FNO', 'NIFTY24500CE', '49081');
 const BANKNIFTY = new MarketDataInstrument(
@@ -42,6 +44,19 @@ function buildHealth(
   };
 }
 
+function buildAuthHealth(
+  overrides: Partial<DhanAuthHealth> = {},
+): DhanAuthHealth {
+  return {
+    configured: true,
+    authMode: 'TOTP',
+    tokenStatus: 'VALID',
+    expiresAt: null,
+    consecutiveFailures: 0,
+    ...overrides,
+  };
+}
+
 describe('MarketDataController', () => {
   let marketDataService: jest.Mocked<
     Pick<
@@ -49,6 +64,7 @@ describe('MarketDataController', () => {
       'getHealth' | 'getSubscribedInstruments' | 'getLastTick'
     >
   >;
+  let dhanAuthService: jest.Mocked<Pick<DhanAuthService, 'getHealth'>>;
   let controller: MarketDataController;
 
   beforeEach(() => {
@@ -57,8 +73,12 @@ describe('MarketDataController', () => {
       getSubscribedInstruments: jest.fn().mockReturnValue([]),
       getLastTick: jest.fn().mockReturnValue(null),
     };
+    dhanAuthService = {
+      getHealth: jest.fn().mockReturnValue(buildAuthHealth()),
+    };
     controller = new MarketDataController(
       marketDataService as unknown as MarketDataService,
+      dhanAuthService as unknown as DhanAuthService,
     );
   });
 

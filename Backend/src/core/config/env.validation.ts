@@ -5,6 +5,10 @@ export interface EnvironmentVariables {
   DHAN_CLIENT_ID: string;
   DHAN_API_KEY: string;
   DHAN_ACCESS_TOKEN: string;
+  /** Dhan trading-account PIN, used only for the TOTP-based automatic access-token generation flow (DhanAuthService). Never logged. */
+  DHAN_CLIENT_PIN: string;
+  /** Base32 TOTP secret issued once by Dhan's web console when enabling TOTP-based API login. Never logged. */
+  DHAN_TOTP_SECRET: string;
   DHAN_REST_URL: string;
   DHAN_WS_URL: string;
   TOKEN_ENCRYPTION_KEY: string;
@@ -57,7 +61,18 @@ const REQUIRED_STRING_KEYS: ReadonlyArray<keyof EnvironmentVariables> = [
 // path from ever reaching LIVE mode.
 const LIVE_MODE_REQUIRED_STRING_KEYS: ReadonlyArray<
   keyof EnvironmentVariables
-> = ['DHAN_CLIENT_ID', 'DHAN_ACCESS_TOKEN'];
+> = ['DHAN_CLIENT_ID'];
+
+// DHAN_ACCESS_TOKEN is validated separately, below, because it now has an
+// alternative: either a manually-pasted static token (DHAN_ACCESS_TOKEN,
+// the legacy path — expires roughly daily and requires a human to refresh
+// it) OR DhanAuthService's automatic TOTP-based generation
+// (DHAN_CLIENT_PIN + DHAN_TOTP_SECRET, both required together). At least
+// one full path must be configured whenever Dhan credentials are required
+// at all.
+const TOTP_AUTH_REQUIRED_STRING_KEYS: ReadonlyArray<
+  keyof EnvironmentVariables
+> = ['DHAN_CLIENT_PIN', 'DHAN_TOTP_SECRET'];
 
 const DEFAULT_DHAN_REST_URL = 'https://api.dhan.co/v2';
 const DEFAULT_DHAN_WS_URL = 'wss://api-feed.dhan.co';
@@ -244,6 +259,49 @@ export function validateEnv(
         errors.push(
           `${key} looks like a placeholder value — a real Dhan credential is required, not a placeholder`,
         );
+      }
+    }
+
+    // At least one of: a static DHAN_ACCESS_TOKEN, or a complete
+    // DHAN_CLIENT_PIN + DHAN_TOTP_SECRET pair for automatic token
+    // generation (DhanAuthService). Neither is individually mandatory —
+    // only their disjunction.
+    const staticTokenRaw = config.DHAN_ACCESS_TOKEN;
+    const hasStaticToken =
+      typeof staticTokenRaw === 'string' && staticTokenRaw.trim() !== '';
+    const totpValues = TOTP_AUTH_REQUIRED_STRING_KEYS.map((key) => config[key]);
+    const hasCompleteTotpAuth = totpValues.every(
+      (value) => typeof value === 'string' && value.trim() !== '',
+    );
+    const hasPartialTotpAuth =
+      !hasCompleteTotpAuth &&
+      totpValues.some(
+        (value) => typeof value === 'string' && value.trim() !== '',
+      );
+
+    if (!hasStaticToken && !hasCompleteTotpAuth) {
+      errors.push(
+        'Either DHAN_ACCESS_TOKEN, or both DHAN_CLIENT_PIN and DHAN_TOTP_SECRET, is required when TRADING_MODE=LIVE or MARKET_DATA_PROVIDER/INSTRUMENT_MASTER_PROVIDER=DHAN',
+      );
+    } else if (hasPartialTotpAuth) {
+      errors.push(
+        'DHAN_CLIENT_PIN and DHAN_TOTP_SECRET must both be set together for automatic TOTP-based token generation — only one was provided',
+      );
+    }
+
+    if (hasStaticToken && looksLikePlaceholder(staticTokenRaw)) {
+      errors.push(
+        'DHAN_ACCESS_TOKEN looks like a placeholder value — a real Dhan credential is required, not a placeholder',
+      );
+    }
+    if (hasCompleteTotpAuth) {
+      for (const key of TOTP_AUTH_REQUIRED_STRING_KEYS) {
+        const value = config[key] as string;
+        if (looksLikePlaceholder(value)) {
+          errors.push(
+            `${key} looks like a placeholder value — a real Dhan credential is required, not a placeholder`,
+          );
+        }
       }
     }
   }
@@ -458,6 +516,8 @@ export function validateEnv(
     DHAN_CLIENT_ID: (config.DHAN_CLIENT_ID as string) ?? '',
     DHAN_API_KEY: (config.DHAN_API_KEY as string) ?? '',
     DHAN_ACCESS_TOKEN: (config.DHAN_ACCESS_TOKEN as string) ?? '',
+    DHAN_CLIENT_PIN: (config.DHAN_CLIENT_PIN as string) ?? '',
+    DHAN_TOTP_SECRET: (config.DHAN_TOTP_SECRET as string) ?? '',
     DHAN_REST_URL: dhanRestUrl,
     DHAN_WS_URL: dhanWsUrl,
     TOKEN_ENCRYPTION_KEY: config.TOKEN_ENCRYPTION_KEY as string,

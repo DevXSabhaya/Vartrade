@@ -25,6 +25,7 @@ import { DhanMarketDataProvider } from './providers/dhan/dhan-market-data.provid
 import { MARKET_DATA_WEBSOCKET_CLIENT } from './providers/websocket-client.constants';
 import { NativeWebSocketClient } from './providers/native-websocket-client';
 import type { IMarketDataProvider } from './interfaces/market-data-provider.interface';
+import { DhanAuthModule } from './dhan-auth/dhan-auth.module';
 
 /**
  * The single owner of market data. Provider selection is fixed once, here,
@@ -38,7 +39,7 @@ import type { IMarketDataProvider } from './interfaces/market-data-provider.inte
  * broker.
  */
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, DhanAuthModule],
   controllers: [MarketDataController],
   providers: [
     MarketDataCredentialProvider,

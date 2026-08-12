@@ -77,6 +77,8 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
   private readonly instruments = new Map<string, MarketDataInstrument>();
   /** Throttles the (otherwise per-tick, potentially very high-volume) `market_data.dhan.tick_received` diagnostic log to at most once per instrument per `TICK_LOG_THROTTLE_MS` — proof ticks are flowing without flooding production logs. */
   private readonly lastTickLoggedAt = new Map<string, number>();
+  /** Tracks which instruments have already logged their one-time `dhan.market_data.first_tick_received` proof-of-life event. */
+  private readonly firstTickLogged = new Set<string>();
   private sequence = 0;
   private reconnectAttempts = 0;
   private disconnectRequested = false;
@@ -133,6 +135,9 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
     const url = this.buildConnectionUrl(
       this.configService.dhanClientId,
       accessToken,
+    );
+    this.logger.log(
+      JSON.stringify({ event: 'dhan.market_data.ws_auth_started' }),
     );
 
     this.wsClient.onMessage((data) => this.handleRawMessage(data));
@@ -453,9 +458,32 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
       this.sequence,
     );
     if (result.isSuccess) {
+      this.logFirstTickIfNeeded(instrument, result.value.lastPrice, now);
       this.logTickReceivedThrottled(instrument, result.value.lastPrice, now);
       this.tickHandler?.(result.value);
     }
+  }
+
+  /** One-time proof-of-life per instrument: the first genuinely decoded real Dhan tick, distinct from the throttled recurring tick log. */
+  private logFirstTickIfNeeded(
+    instrument: MarketDataInstrument,
+    lastPrice: number,
+    now: Date,
+  ): void {
+    if (this.firstTickLogged.has(instrument.instrumentToken)) {
+      return;
+    }
+    this.firstTickLogged.add(instrument.instrumentToken);
+    this.logger.log(
+      JSON.stringify({
+        event: 'dhan.market_data.first_tick_received',
+        instrumentToken: instrument.instrumentToken,
+        exchange: instrument.exchange,
+        tradingSymbol: instrument.tradingSymbol,
+        lastPrice,
+        timestamp: now.toISOString(),
+      }),
+    );
   }
 
   /** Proof-of-life diagnostic — throttled per instrument so a fast-ticking instrument never floods production logs. */
@@ -497,6 +525,9 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
       this.setState(MarketDataConnectionState.CONNECTED);
       this.logger.log(
         JSON.stringify({ event: 'market_data.dhan.authenticated' }),
+      );
+      this.logger.log(
+        JSON.stringify({ event: 'dhan.market_data.ws_auth_succeeded' }),
       );
     }
     if (this.reconnectAttempts !== 0) {
@@ -558,6 +589,9 @@ export class DhanMarketDataProvider implements IMarketDataProvider {
     // Dhan rejected the token — force DhanAuthService to regenerate rather
     // than have the next connect() attempt reuse the same rejected token.
     if (!wasAuthenticated) {
+      this.logger.warn(
+        JSON.stringify({ event: 'dhan.market_data.ws_auth_failed' }),
+      );
       this.dhanAuthService.handleAuthenticationFailure();
       this.authFailureRecoveryPending = true;
       this.logger.warn(

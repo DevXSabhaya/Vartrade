@@ -263,8 +263,20 @@ export class DhanAuthService {
         timeoutMs: DHAN_AUTH_HTTP_TIMEOUT_MS,
       });
       httpStatus = response.status;
+      const topLevelKeys = this.safeTopLevelKeys(response.body);
+      this.logger.log(
+        JSON.stringify({
+          event: 'dhan.auth.token_response_received',
+          tokenGenerationHTTPStatus: httpStatus,
+          responseTopLevelKeys: topLevelKeys,
+        }),
+      );
 
-      const parsed = this.parseResponse(response.status, response.body);
+      const parsed = this.parseResponse(
+        response.status,
+        response.body,
+        topLevelKeys,
+      );
       this.accessToken = parsed.accessToken;
       this.expiresAt = parsed.expiresAt;
       this.consecutiveFailures = 0;
@@ -273,6 +285,7 @@ export class DhanAuthService {
         JSON.stringify({
           event: 'dhan.auth.token_generation_success',
           tokenGenerationHTTPStatus: httpStatus,
+          accessTokenFound: true,
           expiresAt: parsed.expiresAt.toISOString(),
           expirySource: parsed.expirySource,
         }),
@@ -313,7 +326,19 @@ export class DhanAuthService {
     return message.replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[redacted-jwt]');
   }
 
-  private parseResponse(status: number, body: unknown): ParsedAccessToken {
+  /** Top-level key NAMES only (never values) — safe to log, and the minimum needed to diagnose an unexpected Dhan response shape without risking a credential leak. */
+  private safeTopLevelKeys(body: unknown): string[] {
+    if (typeof body !== 'object' || body === null) {
+      return [];
+    }
+    return Object.keys(body as Record<string, unknown>);
+  }
+
+  private parseResponse(
+    status: number,
+    body: unknown,
+    topLevelKeys: string[],
+  ): ParsedAccessToken {
     if (status < 200 || status >= 300) {
       throw new DhanAuthUnavailableException(
         `Dhan generateAccessToken rejected the request (HTTP ${status}).`,
@@ -330,16 +355,26 @@ export class DhanAuthService {
       typeof record.data === 'object' && record.data !== null
         ? (record.data as Record<string, unknown>)
         : record;
+    const nestedDataKeys =
+      data === record ? [] : Object.keys(data as Record<string, unknown>);
 
+    // Dhan's documented shape is a flat { accessToken, expiryTime, ... }
+    // object, but some accounts/error paths return { data: {...} } or use
+    // access_token/authToken instead — cover the field-name variants we can
+    // reasonably anticipate without ever guessing at an undocumented value.
     const accessToken = this.firstString(
       data.accessToken,
       data.token,
+      data.access_token,
+      data.authToken,
       record.accessToken,
       record.token,
+      record.access_token,
+      record.authToken,
     );
     if (!accessToken) {
       throw new DhanAuthUnavailableException(
-        'Dhan generateAccessToken response did not contain an access token.',
+        `Dhan generateAccessToken response did not contain an access token (top-level keys: [${topLevelKeys.join(', ')}]${nestedDataKeys.length > 0 ? `, data keys: [${nestedDataKeys.join(', ')}]` : ''}).`,
       );
     }
 

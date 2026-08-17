@@ -6,7 +6,26 @@ import { UserStatus } from '@modules/users/models/user-status.enum';
 import type { MarketDataService } from '@modules/market-data/market-data.service';
 import type { PaperTradeOwnershipService } from '@modules/paper-trading/paper-trade-ownership.service';
 import { Tick } from '@modules/market-data/models/tick.model';
+import { MarketDataConnectionState } from '@modules/market-data/models/market-data-connection-state.enum';
+import { MarketDataProviderType } from '@modules/market-data/models/market-data-provider-type.enum';
 import { RealtimeGateway } from './realtime.gateway';
+
+function buildHealth(
+  overrides: Partial<ReturnType<MarketDataService['getHealth']>> = {},
+) {
+  return {
+    provider: 'mock',
+    providerType: MarketDataProviderType.MOCK,
+    state: MarketDataConnectionState.DISCONNECTED,
+    connected: false,
+    authenticated: false,
+    lastTickAt: null,
+    latencyMs: null,
+    heartbeatAgeMs: null,
+    subscriptionsCount: 0,
+    ...overrides,
+  };
+}
 
 function buildSocket(overrides: Partial<Socket> = {}): Socket {
   return {
@@ -27,7 +46,10 @@ describe('RealtimeGateway', () => {
   let marketDataService: jest.Mocked<
     Pick<
       MarketDataService,
-      'subscribeInstrument' | 'unsubscribeInstrument' | 'getLastTick'
+      | 'subscribeInstrument'
+      | 'unsubscribeInstrument'
+      | 'getLastTick'
+      | 'getHealth'
     >
   >;
   let ownershipService: jest.Mocked<
@@ -43,6 +65,7 @@ describe('RealtimeGateway', () => {
       subscribeInstrument: jest.fn().mockResolvedValue(undefined),
       unsubscribeInstrument: jest.fn().mockResolvedValue(undefined),
       getLastTick: jest.fn().mockReturnValue(null),
+      getHealth: jest.fn().mockReturnValue(buildHealth()),
     };
     ownershipService = { findByTradeId: jest.fn() };
     eventBus = { subscribe: jest.fn() };
@@ -185,10 +208,14 @@ describe('RealtimeGateway', () => {
         tradingSymbol: 'NIFTY',
       });
 
+      // isLive: false, always — this is a cached snapshot, never proof the
+      // connection is live right now. The frontend must not present it as
+      // a current live price.
       expect(socket.emit).toHaveBeenCalledWith('price', {
         instrumentToken: 'TOKEN-1',
         price: 176.5,
         timestamp: tick.timestamp,
+        isLive: false,
       });
     });
 
@@ -203,6 +230,76 @@ describe('RealtimeGateway', () => {
       });
 
       expect(socket.emit).not.toHaveBeenCalledWith('price', expect.anything());
+    });
+
+    it('always emits the current market-data state to the joining socket, distinct from Socket.IO connection status', async () => {
+      marketDataService.getHealth.mockReturnValue(
+        buildHealth({
+          state: MarketDataConnectionState.LIVE,
+          authenticated: true,
+        }),
+      );
+      const socket = authenticatedSocket();
+
+      await gateway.handleSubscribeInstrument(socket, {
+        instrumentToken: 'TOKEN-1',
+        exchange: 'NFO',
+        tradingSymbol: 'NIFTY',
+      });
+
+      expect(socket.emit).toHaveBeenCalledWith('market-data:state', {
+        state: MarketDataConnectionState.LIVE,
+        authenticated: true,
+      });
+    });
+
+    it('reports authenticated: false in the state snapshot when the connection is merely transport-open (CONNECTED, no tick yet)', async () => {
+      marketDataService.getHealth.mockReturnValue(
+        buildHealth({
+          state: MarketDataConnectionState.CONNECTED,
+          connected: true,
+          authenticated: false,
+        }),
+      );
+      const socket = authenticatedSocket();
+
+      await gateway.handleSubscribeInstrument(socket, {
+        instrumentToken: 'TOKEN-1',
+        exchange: 'NFO',
+        tradingSymbol: 'NIFTY',
+      });
+
+      expect(socket.emit).toHaveBeenCalledWith('market-data:state', {
+        state: MarketDataConnectionState.CONNECTED,
+        authenticated: false,
+      });
+    });
+  });
+
+  describe('market-data.state-changed broadcast', () => {
+    it('subscribes to MarketDataStateChangedEvent and broadcasts it to all clients', () => {
+      const server = { emit: jest.fn(), to: jest.fn() };
+      (gateway as unknown as { server: unknown }).server = server;
+
+      gateway.onModuleInit();
+
+      const call = eventBus.subscribe.mock.calls.find(
+        ([eventName]) => eventName === 'market-data.state-changed',
+      );
+      expect(call).toBeDefined();
+      const handler = call?.[1] as unknown as (event: {
+        state: MarketDataConnectionState;
+        authenticated: boolean;
+      }) => void;
+      handler({
+        state: MarketDataConnectionState.RECONNECTING,
+        authenticated: false,
+      });
+
+      expect(server.emit).toHaveBeenCalledWith('market-data:state', {
+        state: MarketDataConnectionState.RECONNECTING,
+        authenticated: false,
+      });
     });
   });
 

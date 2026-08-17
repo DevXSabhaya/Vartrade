@@ -1,5 +1,4 @@
 export type BrokerId =
-  | 'DHAN'
   | 'ANGEL_ONE'
   | 'UPSTOX'
   | 'ZERODHA'

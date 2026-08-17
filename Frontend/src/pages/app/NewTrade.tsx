@@ -468,6 +468,7 @@ export default function NewTrade() {
               hasInstrument={resolved !== null}
               history={priceStream.history}
               isConnected={priceStream.isConnected}
+              authenticated={priceStream.authenticated}
               entryPrice={entry}
               stopLoss={stopLoss}
               targets={parsedTargets}

@@ -8,11 +8,11 @@ import type {
 /**
  * A real, generic WebSocket client built on Node's native global WebSocket
  * (stable since Node 22) — this would work against any real WS endpoint.
- * It is not exercised against DhanHQ's real feed in this environment (no
- * live credentials); DhanMarketDataProvider is unit-tested against a fake
+ * It is not exercised against Angel One's real feed in this environment (no
+ * live credentials); AngelOneMarketDataProvider is unit-tested against a fake
  * IWebSocketClient instead. Same "real but unverified against the live
  * broker" posture as FetchBrokerHttpClient. `binaryType` is forced to
- * `arraybuffer` because DhanHQ's live market feed is a binary protocol —
+ * `arraybuffer` because Angel One's live market feed is a binary protocol —
  * without this, Node's native WebSocket delivers binary frames as a `Blob`,
  * which can't be synchronously parsed.
  */

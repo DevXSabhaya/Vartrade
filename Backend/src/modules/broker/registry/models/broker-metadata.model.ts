@@ -17,7 +17,7 @@ export interface BrokerMetadata {
   readonly displayName: string;
   readonly capabilities: readonly BrokerCapability[];
   readonly featureFlags: BrokerFeatureFlags;
-  /** False for every broker except Dhan until a real IBrokerAuth/IOrderExecutor adapter is written for it. */
+  /** False for every broker except Angel One until a real IBrokerAuth/IOrderExecutor adapter is written for it. */
   readonly isImplemented: boolean;
   /** Empty for every not-yet-implemented broker — the frontend never offers a connect form for one it can't actually use. */
   readonly credentialFields: readonly BrokerCredentialField[];

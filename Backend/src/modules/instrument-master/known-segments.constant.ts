@@ -1,10 +1,10 @@
 /**
- * Recognized instrument segments — DhanHQ's own `SEM_INSTRUMENT_NAME` CSV
- * values (https://dhanhq.co/docs/v2/annexure/), verified against a real,
- * live download of the instrument/security master
- * (https://images.dhan.co/api-data/api-scrip-master.csv): EQUITY, FUTCOM,
- * FUTCUR, FUTIDX, FUTSTK, INDEX, OPTCUR, OPTFUT, OPTIDX, OPTSTK — the
- * complete, exhaustive set of distinct values found in that download. Used
+ * Recognized normalized instrument segments — the values every broker's
+ * instrument-master mapper is expected to produce for `Instrument.segment`
+ * (EQUITY, FUTCOM, FUTCUR, FUTIDX, FUTSTK, INDEX, OPTCUR, OPTFUT, OPTIDX,
+ * OPTSTK), regardless of what the broker's own raw field calls them —
+ * e.g. Angel One's `instrumenttype` uses an empty string for equities,
+ * which its mapper normalizes to 'EQUITY' before it reaches this set. Used
  * defensively by the resolver to reject a row whose segment it doesn't
  * recognize, rather than resolving to something malformed.
  */

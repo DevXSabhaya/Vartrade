@@ -27,9 +27,12 @@ describe('WebSocketHealthIndicator', () => {
   it('reports DISCONNECTED (WebSocket failure) when the feed is disconnected', async () => {
     const indicator = new WebSocketHealthIndicator(
       fakeMarketDataService({
+        provider: MarketDataProviderType.MOCK.toLowerCase(),
         providerType: MarketDataProviderType.MOCK,
         state: MarketDataConnectionState.DISCONNECTED,
         connected: false,
+        authenticated: false,
+        lastTickAt: null,
         latencyMs: null,
         heartbeatAgeMs: null,
         subscriptionsCount: 0,
@@ -43,9 +46,12 @@ describe('WebSocketHealthIndicator', () => {
   it('reports RECOVERING while the feed is reconnecting', async () => {
     const indicator = new WebSocketHealthIndicator(
       fakeMarketDataService({
+        provider: MarketDataProviderType.MOCK.toLowerCase(),
         providerType: MarketDataProviderType.MOCK,
         state: MarketDataConnectionState.RECONNECTING,
         connected: false,
+        authenticated: false,
+        lastTickAt: null,
         latencyMs: null,
         heartbeatAgeMs: null,
         subscriptionsCount: 0,
@@ -59,9 +65,12 @@ describe('WebSocketHealthIndicator', () => {
   it('reports WARNING when connected but the heartbeat is stale', async () => {
     const indicator = new WebSocketHealthIndicator(
       fakeMarketDataService({
+        provider: MarketDataProviderType.MOCK.toLowerCase(),
         providerType: MarketDataProviderType.MOCK,
         state: MarketDataConnectionState.CONNECTED,
         connected: true,
+        authenticated: true,
+        lastTickAt: null,
         latencyMs: 10,
         heartbeatAgeMs: 20_000,
         subscriptionsCount: 1,
@@ -75,9 +84,12 @@ describe('WebSocketHealthIndicator', () => {
   it('reports HEALTHY (Healthy broker) when connected with a fresh heartbeat', async () => {
     const indicator = new WebSocketHealthIndicator(
       fakeMarketDataService({
+        provider: MarketDataProviderType.MOCK.toLowerCase(),
         providerType: MarketDataProviderType.MOCK,
         state: MarketDataConnectionState.CONNECTED,
         connected: true,
+        authenticated: true,
+        lastTickAt: null,
         latencyMs: 10,
         heartbeatAgeMs: 1_000,
         subscriptionsCount: 1,

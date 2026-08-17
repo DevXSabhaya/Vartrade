@@ -5,8 +5,8 @@ import type { IEventBus } from '@core/event-bus/event-bus.interface';
 import { LoggerService } from '@core/logger/logger.service';
 import { CorrelationIdStore } from '@core/correlation/correlation-id.store';
 import { BrokerSessionManager } from '@modules/broker/broker-auth/broker-session-manager';
-import { DhanAccountService } from '@modules/broker/broker-auth/dhan-account.service';
-import type { BrokerAccountSummary } from '@modules/broker/broker-auth/dhan-account.service';
+import { AngelOneAccountService } from '@modules/broker/broker-auth/angelone-account.service';
+import type { BrokerAccountSummary } from '@modules/broker/broker-auth/models/broker-account-summary.model';
 import { BrokerId } from '../registry/models/broker-id.enum';
 import { BrokerRegistry } from '../registry/broker-registry.service';
 import { BrokerStatus } from '../registry/models/broker-status.enum';
@@ -29,8 +29,8 @@ import { BrokerAccountRemovedEvent } from './events/broker-account-removed.event
 
 /**
  * What `GET /broker-accounts/:id/summary` actually returns. `supported:
- * false` (every non-Dhan broker today) means "this broker has no summary
- * adapter" — distinct from every individual field being `null`, which means
+ * false` (every non-Angel-One broker today) means "this broker has no
+ * summary adapter" — distinct from every individual field being `null`, which means
  * "this broker supports summaries but this particular value wasn't
  * available right now." The frontend must render these two states
  * differently rather than collapsing both into blank/zero.
@@ -69,7 +69,7 @@ export class BrokerAccountService {
     private readonly repository: IBrokerAccountRepository,
     private readonly brokerRegistry: BrokerRegistry,
     private readonly brokerSessionManager: BrokerSessionManager,
-    private readonly dhanAccountService: DhanAccountService,
+    private readonly angelOneAccountService: AngelOneAccountService,
     @Inject(EVENT_BUS) private readonly eventBus: IEventBus,
     private readonly logger: LoggerService,
   ) {}
@@ -257,9 +257,9 @@ export class BrokerAccountService {
     accountId: string,
   ): Promise<BrokerAccountSummaryResponse> {
     const account = await this.getAccount(userId, accountId);
-    if (account.brokerId !== BrokerId.DHAN) {
-      // Every broker other than Dhan has no real summary adapter yet — an
-      // explicit "unsupported" response, never a fake zeroed-out summary.
+    if (account.brokerId !== BrokerId.ANGEL_ONE) {
+      // Every broker other than Angel One has no real summary adapter yet —
+      // an explicit "unsupported" response, never a fake zeroed-out summary.
       return {
         supported: false,
         connectionStatus: this.getRuntimeStatus(account),
@@ -273,7 +273,8 @@ export class BrokerAccountService {
     }
 
     const session = await this.brokerSessionManager.ensureSession(accountId);
-    const summary = await this.dhanAccountService.getAccountSummary(session);
+    const summary =
+      await this.angelOneAccountService.getAccountSummary(session);
     return {
       supported: true,
       connectionStatus: this.getRuntimeStatus(account),

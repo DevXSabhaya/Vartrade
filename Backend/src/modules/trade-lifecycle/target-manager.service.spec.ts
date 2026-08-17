@@ -2,7 +2,7 @@ import type { IEventBus } from '@core/event-bus/event-bus.interface';
 import type { BaseEvent } from '@core/event-bus/events/base.event';
 import { TradingEngineService } from '@modules/trading-engine/trading-engine.service';
 import type { PaperExecutor } from '@modules/broker/executors/paper.executor';
-import type { DhanExecutor } from '@modules/broker/executors/dhan/dhan.executor';
+import type { AngelOneExecutor } from '@modules/broker/executors/angelone/angelone.executor';
 import { TradeDirection } from '@modules/trading-engine/domain/trade-direction.enum';
 import { TargetHitEvent } from '@modules/trading-engine/events/target-hit.event';
 import { TargetManager } from './target-manager.service';
@@ -48,7 +48,7 @@ describe('TargetManager', () => {
         cancelOrder: jest.fn(),
         exitPosition: jest.fn(),
         getOrderStatus: jest.fn(),
-      } as unknown as DhanExecutor,
+      } as unknown as AngelOneExecutor,
       clock,
     );
     extensionStore = new TradeExtensionStore(

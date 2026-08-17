@@ -12,11 +12,11 @@ import { BrokerSessionManager } from './broker-session-manager';
 
 /**
  * Proactively renews every currently-active broker session well inside its
- * 24h lifetime, so `POST /RenewToken` is always called against a
- * still-active token (per DhanHQ's documented constraint — see
- * DhanBrokerAuth). Runs continuously from process start (trading mode is
- * per-user now, so there is no single global "entering/leaving LIVE" moment
- * to gate a start/stop on) — each tick iterates
+ * lifetime — for Angel One this means re-logging in with a fresh TOTP (see
+ * AngelOneBrokerAuth.refresh()) before the JWT actually expires. Runs
+ * continuously from process start (trading mode is per-user now, so there
+ * is no single global "entering/leaving LIVE" moment to gate a start/stop
+ * on) — each tick iterates
  * `BrokerSessionManager.getAllActiveAccountIds()` and refreshes each
  * independently: one account's refresh failure is logged and skipped,
  * never affecting any other account's renewal.

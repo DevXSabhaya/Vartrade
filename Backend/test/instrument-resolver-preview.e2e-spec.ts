@@ -13,7 +13,7 @@ import { InstrumentMasterService } from '../src/modules/instrument-master/instru
  * `MockInstrumentMasterProvider` (the default active provider for PAPER
  * mode, InstrumentMasterService's own runtime selection — see
  * `initializeForMode`), proving natural trading calls like
- * "SENSEX 77200 CE" resolve end to end without any Dhan credentials.
+ * "SENSEX 77200 CE" resolve end to end without any live broker credentials.
  */
 describe('Instrument resolver preview (e2e)', () => {
   let app: INestApplication<App>;

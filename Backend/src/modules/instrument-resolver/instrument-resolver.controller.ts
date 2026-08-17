@@ -50,11 +50,10 @@ function classifyInstrumentType(
 ): InstrumentSearchResultBody['instrumentType'] {
   if (instrument.optionType) return 'OPTION';
   if (instrument.segment.startsWith('FUT')) return 'FUTURE';
-  // 'EQUITY' is Dhan's real SEM_INSTRUMENT_NAME value for equities
-  // (verified against a live instrument-master CSV download) — this
-  // previously checked for 'EQ', an Angel One-era value that never
-  // actually appears in Dhan data, silently misclassifying every real
-  // equity result as 'OTHER'.
+  // 'EQUITY' is the normalized segment value every instrument-master
+  // mapper produces for cash/equity rows (see e.g. angelone-instrument
+  // .mapper.ts's `resolveSegment`), even when the broker's own raw field
+  // uses a different convention (e.g. Angel One's empty `instrumenttype`).
   if (instrument.segment === 'EQUITY') return 'EQUITY';
   return 'OTHER';
 }

@@ -2,18 +2,24 @@ export interface EnvironmentVariables {
   NODE_ENV: 'development' | 'production' | 'test';
   PORT: number;
   MONGODB_URI: string;
-  DHAN_CLIENT_ID: string;
-  DHAN_API_KEY: string;
-  DHAN_ACCESS_TOKEN: string;
-  /** Dhan trading-account PIN, used only for the TOTP-based automatic access-token generation flow (DhanAuthService). Never logged. */
-  DHAN_CLIENT_PIN: string;
-  /** Base32 TOTP secret issued once by Dhan's web console when enabling TOTP-based API login. Never logged. */
-  DHAN_TOTP_SECRET: string;
-  DHAN_REST_URL: string;
-  DHAN_WS_URL: string;
+  /** Angel One SmartAPI developer/API dashboard key ("X-PrivateKey" on login). Never logged. */
+  ANGELONE_API_KEY: string;
+  /** Angel One trading/login client ID (a.k.a. clientcode). Never logged. */
+  ANGELONE_CLIENT_CODE: string;
+  /** Angel One trading account login password/PIN used in the SmartAPI loginByPassword call. Never logged. */
+  ANGELONE_PASSWORD: string;
+  /** Base32 TOTP secret configured for Angel One's SmartAPI TOTP login flow. Never logged. */
+  ANGELONE_TOTP_SECRET: string;
+  /**
+   * Documentation-only. Angel One requires a registered static IP for order/GTT
+   * execution APIs (not for login or market-data/WebSocket), and that
+   * registration happens on Angel One's own API dashboard — this app never
+   * reads this value to make any network decision.
+   */
+  ANGELONE_STATIC_IP: string;
   TOKEN_ENCRYPTION_KEY: string;
-  MARKET_DATA_PROVIDER: 'MOCK' | 'DHAN';
-  INSTRUMENT_MASTER_PROVIDER: 'MOCK' | 'DHAN';
+  MARKET_DATA_PROVIDER: 'MOCK' | 'ANGELONE';
+  INSTRUMENT_MASTER_PROVIDER: 'MOCK' | 'ANGELONE';
   TRADING_MODE: 'PAPER' | 'LIVE';
   KILL_SWITCH_ENABLED: boolean;
   HEALTH_CHECK_INTERVAL_MS: number;
@@ -34,7 +40,7 @@ export interface EnvironmentVariables {
   EMAIL_FROM_NAME: string;
   /** Persistent-disk mount path for the auto-bootstrapped TOKEN_ENCRYPTION_KEY file — see src/bootstrap/encryption-key-bootstrap.ts. Optional; only consulted when TOKEN_ENCRYPTION_KEY itself isn't set directly. */
   SECRETS_DIR: string;
-  /** How often BrokerTokenRenewalScheduler proactively calls RenewToken while in LIVE mode, well inside the 24h token lifetime. Optional, sane default. */
+  /** How often BrokerTokenRenewalScheduler proactively refreshes the broker session while in LIVE mode, well inside the session's lifetime. Optional, sane default. */
   BROKER_TOKEN_RENEWAL_INTERVAL_MS: number;
 }
 
@@ -46,36 +52,23 @@ const REQUIRED_STRING_KEYS: ReadonlyArray<keyof EnvironmentVariables> = [
   'JWT_SECRET',
 ];
 
-// Only required when TRADING_MODE=LIVE — a Paper-only deployment must be able
-// to boot without ever supplying real broker credentials.
-//
-// DHAN_API_KEY is deliberately NOT in this list. Per DhanHQ's official v2
-// authentication docs (https://dhanhq.co/docs/v2/authentication/), an API
-// key/secret is only needed for the OAuth "consent" flow used to *obtain* an
-// access token for a partner app — it is never sent on, or required for, any
-// actual REST/WebSocket call once a valid DHAN_ACCESS_TOKEN exists. The
-// supported flow here is the simpler one: an operator generates a 24-hour
-// access token manually in the Dhan web console (My Profile -> Access
-// DhanHQ APIs) and supplies only DHAN_CLIENT_ID + DHAN_ACCESS_TOKEN.
-// Requiring DHAN_API_KEY would incorrectly block that legitimate, documented
-// path from ever reaching LIVE mode.
-const LIVE_MODE_REQUIRED_STRING_KEYS: ReadonlyArray<
-  keyof EnvironmentVariables
-> = ['DHAN_CLIENT_ID'];
+// Angel One SmartAPI's own official REST/WS endpoints — hardcoded rather
+// than environment-configurable, since there is no legitimate reason to
+// point production at anything else, and it keeps the required env-var
+// surface limited to exactly the 4 credential vars.
+export const ANGELONE_REST_BASE_URL = 'https://apiconnect.angelone.in';
+export const ANGELONE_WS_URL = 'wss://smartapisocket.angelone.in/smart-stream';
 
-// DHAN_ACCESS_TOKEN is validated separately, below, because it now has an
-// alternative: either a manually-pasted static token (DHAN_ACCESS_TOKEN,
-// the legacy path — expires roughly daily and requires a human to refresh
-// it) OR DhanAuthService's automatic TOTP-based generation
-// (DHAN_CLIENT_PIN + DHAN_TOTP_SECRET, both required together). At least
-// one full path must be configured whenever Dhan credentials are required
-// at all.
-const TOTP_AUTH_REQUIRED_STRING_KEYS: ReadonlyArray<
-  keyof EnvironmentVariables
-> = ['DHAN_CLIENT_PIN', 'DHAN_TOTP_SECRET'];
-
-const DEFAULT_DHAN_REST_URL = 'https://api.dhan.co/v2';
-const DEFAULT_DHAN_WS_URL = 'wss://api-feed.dhan.co';
+// Angel One credentials are required together whenever anything in this
+// deployment will actually talk to Angel One — every session is
+// established via a fresh TOTP login, with no static-token fallback.
+const ANGELONE_REQUIRED_STRING_KEYS: ReadonlyArray<keyof EnvironmentVariables> =
+  [
+    'ANGELONE_API_KEY',
+    'ANGELONE_CLIENT_CODE',
+    'ANGELONE_PASSWORD',
+    'ANGELONE_TOTP_SECRET',
+  ];
 
 function isValidNodeEnv(
   value: unknown,
@@ -86,7 +79,7 @@ function isValidNodeEnv(
 function isValidMarketDataProvider(
   value: unknown,
 ): value is EnvironmentVariables['MARKET_DATA_PROVIDER'] {
-  return value === 'MOCK' || value === 'DHAN';
+  return value === 'MOCK' || value === 'ANGELONE';
 }
 
 function isValidTradingMode(
@@ -215,11 +208,11 @@ export function validateEnv(
   const marketDataProvider =
     marketDataProviderRaw === undefined || marketDataProviderRaw === ''
       ? nodeEnv === 'production'
-        ? 'DHAN'
+        ? 'ANGELONE'
         : 'MOCK'
       : marketDataProviderRaw;
   if (!isValidMarketDataProvider(marketDataProvider)) {
-    errors.push('MARKET_DATA_PROVIDER must be either MOCK or DHAN');
+    errors.push('MARKET_DATA_PROVIDER must be either MOCK or ANGELONE');
   }
 
   const instrumentMasterProviderRaw = config.INSTRUMENT_MASTER_PROVIDER;
@@ -227,99 +220,42 @@ export function validateEnv(
     instrumentMasterProviderRaw === undefined ||
     instrumentMasterProviderRaw === ''
       ? nodeEnv === 'production'
-        ? 'DHAN'
+        ? 'ANGELONE'
         : 'MOCK'
       : instrumentMasterProviderRaw;
   if (!isValidMarketDataProvider(instrumentMasterProvider)) {
-    errors.push('INSTRUMENT_MASTER_PROVIDER must be either MOCK or DHAN');
+    errors.push('INSTRUMENT_MASTER_PROVIDER must be either MOCK or ANGELONE');
   }
 
-  // Real Dhan credentials are required whenever anything in this deployment
-  // will actually talk to Dhan: LIVE order execution (TRADING_MODE=LIVE), OR
-  // the market-data/instrument-master feeds resolving to DHAN (the default
-  // in production, per Principle #1/#2/#5 — real data regardless of trading
-  // mode). A Paper-only, non-production deployment must still boot cleanly
-  // with none of these set (both provider defaults fall back to MOCK there).
-  const requiresDhanCredentials =
+  // Real Angel One credentials are required whenever anything in this
+  // deployment will actually talk to Angel One: LIVE order execution
+  // (TRADING_MODE=LIVE, since AngelOneExecutor is the only live executor),
+  // OR the market-data/instrument-master feeds resolving to ANGELONE (the
+  // default in production, per Principle #1/#2/#5 — real data regardless
+  // of trading mode). A Paper-only, non-production deployment must still
+  // boot cleanly with none of these set (both provider defaults fall back
+  // to MOCK there).
+  const requiresAngelOneCredentials =
     tradingMode === 'LIVE' ||
-    marketDataProvider === 'DHAN' ||
-    instrumentMasterProvider === 'DHAN';
-  if (requiresDhanCredentials) {
-    for (const key of LIVE_MODE_REQUIRED_STRING_KEYS) {
+    marketDataProvider === 'ANGELONE' ||
+    instrumentMasterProvider === 'ANGELONE';
+  if (requiresAngelOneCredentials) {
+    for (const key of ANGELONE_REQUIRED_STRING_KEYS) {
       const value = config[key];
       if (typeof value !== 'string' || value.trim() === '') {
         errors.push(
-          `${key} is required when TRADING_MODE=LIVE or MARKET_DATA_PROVIDER/INSTRUMENT_MASTER_PROVIDER=DHAN, and must be a non-empty string`,
+          `Missing required environment variable: ${key} (required when TRADING_MODE=LIVE or MARKET_DATA_PROVIDER/INSTRUMENT_MASTER_PROVIDER=ANGELONE)`,
         );
       } else if (looksLikePlaceholder(value)) {
         // Phase 21 hardening: real money can move once TRADING_MODE=LIVE —
-        // a placeholder-shaped credential (e.g. "placeholder-api-key", the
-        // exact value this repo's own .env.example ships for Paper-only
-        // local dev) must never be silently accepted as if it were real.
+        // a placeholder-shaped credential must never be silently accepted
+        // as if it were real.
         errors.push(
-          `${key} looks like a placeholder value — a real Dhan credential is required, not a placeholder`,
+          `${key} looks like a placeholder value — a real Angel One credential is required, not a placeholder`,
         );
       }
     }
-
-    // At least one of: a static DHAN_ACCESS_TOKEN, or a complete
-    // DHAN_CLIENT_PIN + DHAN_TOTP_SECRET pair for automatic token
-    // generation (DhanAuthService). Neither is individually mandatory —
-    // only their disjunction.
-    const staticTokenRaw = config.DHAN_ACCESS_TOKEN;
-    const hasStaticToken =
-      typeof staticTokenRaw === 'string' && staticTokenRaw.trim() !== '';
-    const totpValues = TOTP_AUTH_REQUIRED_STRING_KEYS.map((key) => config[key]);
-    const hasCompleteTotpAuth = totpValues.every(
-      (value) => typeof value === 'string' && value.trim() !== '',
-    );
-    const hasPartialTotpAuth =
-      !hasCompleteTotpAuth &&
-      totpValues.some(
-        (value) => typeof value === 'string' && value.trim() !== '',
-      );
-
-    if (!hasStaticToken && !hasCompleteTotpAuth) {
-      errors.push(
-        'Either DHAN_ACCESS_TOKEN, or both DHAN_CLIENT_PIN and DHAN_TOTP_SECRET, is required when TRADING_MODE=LIVE or MARKET_DATA_PROVIDER/INSTRUMENT_MASTER_PROVIDER=DHAN',
-      );
-    } else if (hasPartialTotpAuth) {
-      errors.push(
-        'DHAN_CLIENT_PIN and DHAN_TOTP_SECRET must both be set together for automatic TOTP-based token generation — only one was provided',
-      );
-    }
-
-    if (hasStaticToken && looksLikePlaceholder(staticTokenRaw)) {
-      errors.push(
-        'DHAN_ACCESS_TOKEN looks like a placeholder value — a real Dhan credential is required, not a placeholder',
-      );
-    }
-    if (hasCompleteTotpAuth) {
-      for (const key of TOTP_AUTH_REQUIRED_STRING_KEYS) {
-        const value = config[key] as string;
-        if (looksLikePlaceholder(value)) {
-          errors.push(
-            `${key} looks like a placeholder value — a real Dhan credential is required, not a placeholder`,
-          );
-        }
-      }
-    }
   }
-
-  // DHAN_REST_URL/DHAN_WS_URL default to Dhan's real documented v2 endpoints
-  // — an operator only ever needs to override these for a sandbox/mock
-  // Dhan-compatible endpoint, never for normal production use.
-  const dhanRestUrlRaw = config.DHAN_REST_URL;
-  const dhanRestUrl =
-    typeof dhanRestUrlRaw === 'string' && dhanRestUrlRaw.trim() !== ''
-      ? dhanRestUrlRaw.trim()
-      : DEFAULT_DHAN_REST_URL;
-
-  const dhanWsUrlRaw = config.DHAN_WS_URL;
-  const dhanWsUrl =
-    typeof dhanWsUrlRaw === 'string' && dhanWsUrlRaw.trim() !== ''
-      ? dhanWsUrlRaw.trim()
-      : DEFAULT_DHAN_WS_URL;
 
   // Trimmed defensively — a value pasted into a dashboard env var editor
   // (Render, etc.) commonly picks up a trailing space or newline, which
@@ -513,13 +449,11 @@ export function validateEnv(
     NODE_ENV: nodeEnv,
     PORT: port,
     MONGODB_URI: config.MONGODB_URI as string,
-    DHAN_CLIENT_ID: (config.DHAN_CLIENT_ID as string) ?? '',
-    DHAN_API_KEY: (config.DHAN_API_KEY as string) ?? '',
-    DHAN_ACCESS_TOKEN: (config.DHAN_ACCESS_TOKEN as string) ?? '',
-    DHAN_CLIENT_PIN: (config.DHAN_CLIENT_PIN as string) ?? '',
-    DHAN_TOTP_SECRET: (config.DHAN_TOTP_SECRET as string) ?? '',
-    DHAN_REST_URL: dhanRestUrl,
-    DHAN_WS_URL: dhanWsUrl,
+    ANGELONE_API_KEY: (config.ANGELONE_API_KEY as string) ?? '',
+    ANGELONE_CLIENT_CODE: (config.ANGELONE_CLIENT_CODE as string) ?? '',
+    ANGELONE_PASSWORD: (config.ANGELONE_PASSWORD as string) ?? '',
+    ANGELONE_TOTP_SECRET: (config.ANGELONE_TOTP_SECRET as string) ?? '',
+    ANGELONE_STATIC_IP: (config.ANGELONE_STATIC_IP as string) ?? '',
     TOKEN_ENCRYPTION_KEY: config.TOKEN_ENCRYPTION_KEY as string,
     MARKET_DATA_PROVIDER:
       marketDataProvider as EnvironmentVariables['MARKET_DATA_PROVIDER'],

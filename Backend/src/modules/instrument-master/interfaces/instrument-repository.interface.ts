@@ -1,6 +1,6 @@
 import type { Instrument } from '../entities/instrument.entity';
 
-export type InstrumentSourceProvider = 'MOCK' | 'DHAN';
+export type InstrumentSourceProvider = 'MOCK' | 'ANGELONE';
 
 export interface InstrumentMasterSnapshot {
   version: number;

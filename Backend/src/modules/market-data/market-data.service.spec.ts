@@ -90,6 +90,10 @@ class FakeMarketDataProvider implements IMarketDataProvider {
   emitHeartbeat(): void {
     this.heartbeatHandler?.();
   }
+
+  emitState(state: MarketDataConnectionState): void {
+    this.stateHandler?.(state);
+  }
 }
 
 function reconnectOptions(
@@ -352,6 +356,66 @@ describe('MarketDataService', () => {
       expect(health.heartbeatAgeMs).toBeNull();
     });
 
+    it('reports lastTickAt as null before any tick has arrived', () => {
+      const health = service.getHealth();
+      expect(health.lastTickAt).toBeNull();
+    });
+
+    it('lastTickAt updates only after a valid normalized tick — never merely on connect', async () => {
+      await service.start();
+      expect(service.getHealth().lastTickAt).toBeNull();
+
+      provider.emitTick(
+        new Tick(
+          'TOKEN-1',
+          'NIFTY24500CE',
+          'NFO',
+          100,
+          99.9,
+          100.1,
+          0,
+          0,
+          clock.now(),
+          1,
+        ),
+      );
+
+      expect(service.getHealth().lastTickAt).not.toBeNull();
+    });
+
+    it("lastTickAt reflects the backend's own receipt time, not the tick's own (possibly older) exchange timestamp", async () => {
+      await service.start();
+      const tickTimestamp = new Date(clock.now().getTime() - 5_000);
+      provider.emitTick(
+        new Tick(
+          'TOKEN-1',
+          'NIFTY24500CE',
+          'NFO',
+          100,
+          99.9,
+          100.1,
+          0,
+          0,
+          tickTimestamp,
+          1,
+        ),
+      );
+
+      expect(service.getHealth().lastTickAt).not.toBe(tickTimestamp.getTime());
+      expect(service.getHealth().lastTickAt).toBeGreaterThan(
+        tickTimestamp.getTime(),
+      );
+    });
+
+    it('exposes a lowercase `provider` string alongside the `providerType` enum', () => {
+      expect(service.getHealth().provider).toBe('mock');
+    });
+
+    it('reports authenticated: true once genuinely CONNECTED (MOCK/Angel One-style provider)', async () => {
+      await service.start();
+      expect(service.getHealth().authenticated).toBe(true);
+    });
+
     it('computes latencyMs from the difference between receipt time and tick timestamp', async () => {
       await service.start();
       const tickTimestamp = new Date(clock.now().getTime() - 250);
@@ -372,6 +436,48 @@ describe('MarketDataService', () => {
 
       const health = service.getHealth();
       expect(health.latencyMs).toBeGreaterThanOrEqual(250);
+    });
+  });
+
+  describe('health reporting — Angel One (LIVE vs CONNECTED distinction)', () => {
+    it('reports authenticated: false while merely CONNECTED (transport open, no tick yet) — only LIVE means authenticated', () => {
+      const angelOneProvider = new FakeMarketDataProvider();
+      const angelOneService = new MarketDataService(
+        angelOneProvider,
+        MarketDataProviderType.ANGELONE,
+        new SubscriptionManager(),
+        eventBus,
+        clock,
+        scheduler,
+        reconnectOptions(),
+      );
+      angelOneService.onModuleInit();
+
+      angelOneProvider.emitState(MarketDataConnectionState.CONNECTED);
+
+      const health = angelOneService.getHealth();
+      expect(health.state).toBe(MarketDataConnectionState.CONNECTED);
+      expect(health.authenticated).toBe(false);
+    });
+
+    it('reports authenticated: true only once state reaches LIVE', () => {
+      const angelOneProvider = new FakeMarketDataProvider();
+      const angelOneService = new MarketDataService(
+        angelOneProvider,
+        MarketDataProviderType.ANGELONE,
+        new SubscriptionManager(),
+        eventBus,
+        clock,
+        scheduler,
+        reconnectOptions(),
+      );
+      angelOneService.onModuleInit();
+
+      angelOneProvider.emitState(MarketDataConnectionState.CONNECTED);
+      expect(angelOneService.getHealth().authenticated).toBe(false);
+
+      angelOneProvider.emitState(MarketDataConnectionState.LIVE);
+      expect(angelOneService.getHealth().authenticated).toBe(true);
     });
   });
 

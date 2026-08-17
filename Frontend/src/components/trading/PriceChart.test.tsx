@@ -13,19 +13,19 @@ describe('PriceChart', () => {
 
   it('shows a placeholder when no instrument is selected', () => {
     render(
-      <PriceChart hasInstrument={false} history={[]} isConnected={false} sourceMode="PAPER" />,
+      <PriceChart hasInstrument={false} history={[]} isConnected={false} authenticated={false} sourceMode="PAPER" />,
     )
     expect(screen.getByText('No instrument selected')).toBeInTheDocument()
   })
 
   it('shows a brief waiting state immediately after subscribing, not an error', () => {
-    render(<PriceChart hasInstrument history={[]} isConnected={true} sourceMode="PAPER" />)
+    render(<PriceChart hasInstrument history={[]} isConnected={true} authenticated={true} sourceMode="PAPER" />)
     expect(screen.getByText('Waiting for the first price tick…')).toBeInTheDocument()
     expect(screen.queryByText('No live data received yet')).not.toBeInTheDocument()
   })
 
   it('shows a distinct "no live data" state after ticks never arrive for a while, instead of loading forever', () => {
-    render(<PriceChart hasInstrument history={[]} isConnected={true} sourceMode="PAPER" />)
+    render(<PriceChart hasInstrument history={[]} isConnected={true} authenticated={true} sourceMode="PAPER" />)
 
     act(() => {
       vi.advanceTimersByTime(15_000)
@@ -38,7 +38,7 @@ describe('PriceChart', () => {
     render(
       <PriceChart
         hasInstrument
-        isConnected={true}
+        isConnected={true} authenticated={true}
         sourceMode="PAPER"
         history={[{ price: 176, timestamp: '2026-01-01T00:00:00.000Z' }]}
       />,
@@ -54,17 +54,17 @@ describe('PriceChart', () => {
 
   it('resets the no-data timer when the connection drops and reconnects', () => {
     const { rerender } = render(
-      <PriceChart hasInstrument history={[]} isConnected={true} sourceMode="PAPER" />,
+      <PriceChart hasInstrument history={[]} isConnected={true} authenticated={true} sourceMode="PAPER" />,
     )
 
     act(() => {
       vi.advanceTimersByTime(10_000)
     })
-    rerender(<PriceChart hasInstrument history={[]} isConnected={false} sourceMode="PAPER" />)
+    rerender(<PriceChart hasInstrument history={[]} isConnected={false} authenticated={false} sourceMode="PAPER" />)
     act(() => {
       vi.advanceTimersByTime(10_000)
     })
-    rerender(<PriceChart hasInstrument history={[]} isConnected={true} sourceMode="PAPER" />)
+    rerender(<PriceChart hasInstrument history={[]} isConnected={true} authenticated={true} sourceMode="PAPER" />)
     act(() => {
       vi.advanceTimersByTime(10_000)
     })
@@ -86,19 +86,19 @@ describe('PriceChart', () => {
 
     it('never shows "Live" in PAPER mode — a simulated price must never be mistaken for a real one', () => {
       render(
-        <PriceChart hasInstrument isConnected={true} sourceMode="PAPER" history={oneTick} />,
+        <PriceChart hasInstrument isConnected={true} authenticated={true} sourceMode="PAPER" history={oneTick} />,
       )
       expect(screen.getByText('Simulated (Paper)')).toBeInTheDocument()
       expect(screen.queryByText('Live')).not.toBeInTheDocument()
     })
 
     it('shows "Live" only in LIVE mode while connected', () => {
-      render(<PriceChart hasInstrument isConnected={true} sourceMode="LIVE" history={oneTick} />)
+      render(<PriceChart hasInstrument isConnected={true} authenticated={true} sourceMode="LIVE" history={oneTick} />)
       expect(screen.getByText('Live')).toBeInTheDocument()
     })
 
     it('shows "Reconnecting…" regardless of source mode while disconnected', () => {
-      render(<PriceChart hasInstrument isConnected={false} sourceMode="LIVE" history={oneTick} />)
+      render(<PriceChart hasInstrument isConnected={false} authenticated={false} sourceMode="LIVE" history={oneTick} />)
       expect(screen.getByText('Reconnecting…')).toBeInTheDocument()
       expect(screen.queryByText('Live')).not.toBeInTheDocument()
     })
@@ -109,7 +109,7 @@ describe('PriceChart', () => {
     render(
       <PriceChart
         hasInstrument
-        isConnected={true}
+        isConnected={true} authenticated={true}
         sourceMode="LIVE"
         history={[{ price: 176, timestamp: '2026-01-01T09:15:30.000Z' }]}
       />,
@@ -123,7 +123,7 @@ describe('PriceChart', () => {
       render(
         <PriceChart
           hasInstrument
-          isConnected={true}
+          isConnected={true} authenticated={true}
           sourceMode="LIVE"
           history={[
             { price: 100, timestamp: '2026-01-01T00:00:00.000Z' },
@@ -140,7 +140,7 @@ describe('PriceChart', () => {
       render(
         <PriceChart
           hasInstrument
-          isConnected={true}
+          isConnected={true} authenticated={true}
           sourceMode="LIVE"
           history={[
             { price: 100, timestamp: '2026-01-01T00:00:00.000Z' },
@@ -157,7 +157,7 @@ describe('PriceChart', () => {
       render(
         <PriceChart
           hasInstrument
-          isConnected={true}
+          isConnected={true} authenticated={true}
           sourceMode="LIVE"
           history={[{ price: 176, timestamp: '2026-01-01T00:00:00.000Z' }]}
         />,
@@ -167,12 +167,45 @@ describe('PriceChart', () => {
     })
   })
 
+  describe('authenticated vs isConnected (socket connectivity is not market-data liveness)', () => {
+    it('shows "Connecting to live market data…" when the socket is connected but the backend is not yet authenticated to the broker', () => {
+      render(
+        <PriceChart
+          hasInstrument
+          history={[]}
+          isConnected={true}
+          authenticated={false}
+          sourceMode="LIVE"
+        />,
+      )
+      expect(screen.getByText('Connecting to live market data…')).toBeInTheDocument()
+      expect(screen.queryByText('Waiting for the first price tick…')).not.toBeInTheDocument()
+    })
+
+    it('never shows "Live" when connected but not authenticated, even with prior history', () => {
+      vi.setSystemTime(new Date('2026-01-01T00:00:01.000Z'))
+      render(
+        <PriceChart
+          hasInstrument
+          isConnected={true}
+          authenticated={false}
+          sourceMode="LIVE"
+          history={[{ price: 176, timestamp: '2026-01-01T00:00:00.000Z' }]}
+        />,
+      )
+      expect(screen.queryByText('Live')).not.toBeInTheDocument()
+      expect(screen.getByText('Stale')).toBeInTheDocument()
+      // The last known price is still shown as a reference, just not "current".
+      expect(screen.getByText('₹176.00')).toBeInTheDocument()
+    })
+  })
+
   describe('stale data', () => {
     const tick = [{ price: 176, timestamp: '2026-01-01T00:00:00.000Z' }]
 
     it('shows the price as current, not stale, immediately after a fresh tick', () => {
       vi.setSystemTime(new Date('2026-01-01T00:00:01.000Z'))
-      render(<PriceChart hasInstrument isConnected={true} sourceMode="LIVE" history={tick} />)
+      render(<PriceChart hasInstrument isConnected={true} authenticated={true} sourceMode="LIVE" history={tick} />)
 
       expect(screen.getByText('Live')).toBeInTheDocument()
       expect(screen.queryByText('Stale')).not.toBeInTheDocument()
@@ -180,7 +213,7 @@ describe('PriceChart', () => {
 
     it('marks a connected stream as Stale once its last tick is older than the threshold — never shows it as still "Live"', () => {
       vi.setSystemTime(new Date('2026-01-01T00:00:01.000Z'))
-      render(<PriceChart hasInstrument isConnected={true} sourceMode="LIVE" history={tick} />)
+      render(<PriceChart hasInstrument isConnected={true} authenticated={true} sourceMode="LIVE" history={tick} />)
       expect(screen.getByText('Live')).toBeInTheDocument()
 
       act(() => {
@@ -196,7 +229,7 @@ describe('PriceChart', () => {
 
     it('never reports staleness while disconnected — that state is already "Reconnecting…"', () => {
       vi.setSystemTime(new Date('2026-01-01T00:00:20.000Z'))
-      render(<PriceChart hasInstrument isConnected={false} sourceMode="LIVE" history={tick} />)
+      render(<PriceChart hasInstrument isConnected={false} authenticated={false} sourceMode="LIVE" history={tick} />)
 
       expect(screen.getByText('Reconnecting…')).toBeInTheDocument()
       expect(screen.queryByText('Stale')).not.toBeInTheDocument()

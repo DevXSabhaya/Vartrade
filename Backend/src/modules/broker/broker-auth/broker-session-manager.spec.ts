@@ -46,7 +46,7 @@ describe('BrokerSessionManager', () => {
       brokerAuth,
       tokenRepository,
       eventBus,
-      'dhan',
+      'angelone',
     );
   });
 
@@ -89,7 +89,7 @@ describe('BrokerSessionManager', () => {
       expect(manager.getActiveSession(accountId)).toBe(session);
       expect(tokenRepository.save).toHaveBeenCalledWith(
         accountId,
-        'dhan',
+        'angelone',
         session,
       );
       expect(eventBus.publish).toHaveBeenNthCalledWith(
@@ -143,7 +143,7 @@ describe('BrokerSessionManager', () => {
       expect(manager.getActiveSession(accountId)).toBe(refreshed);
       expect(tokenRepository.save).toHaveBeenCalledWith(
         accountId,
-        'dhan',
+        'angelone',
         refreshed,
       );
       expect(eventBus.publish).toHaveBeenCalledWith(
@@ -164,7 +164,7 @@ describe('BrokerSessionManager', () => {
       );
 
       expect(manager.getActiveSession(accountId)).toBeNull();
-      expect(tokenRepository.clear).toHaveBeenCalledWith(accountId, 'dhan');
+      expect(tokenRepository.clear).toHaveBeenCalledWith(accountId, 'angelone');
       expect(eventBus.publish).toHaveBeenCalledWith(
         expect.any(BrokerSessionExpiredEvent),
       );
@@ -185,7 +185,7 @@ describe('BrokerSessionManager', () => {
       await manager.logout(accountId);
 
       expect(brokerAuth.logout).toHaveBeenCalledWith(session);
-      expect(tokenRepository.clear).toHaveBeenCalledWith(accountId, 'dhan');
+      expect(tokenRepository.clear).toHaveBeenCalledWith(accountId, 'angelone');
       expect(manager.getActiveSession(accountId)).toBeNull();
       expect(eventBus.publish).toHaveBeenCalledWith(
         expect.any(BrokerLogoutCompletedEvent),

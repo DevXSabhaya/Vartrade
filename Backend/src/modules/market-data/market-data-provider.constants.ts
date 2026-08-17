@@ -1,5 +1,7 @@
 export const MOCK_MARKET_DATA_PROVIDER = Symbol('MOCK_MARKET_DATA_PROVIDER');
-export const DHAN_MARKET_DATA_PROVIDER = Symbol('DHAN_MARKET_DATA_PROVIDER');
+export const ANGELONE_MARKET_DATA_PROVIDER = Symbol(
+  'ANGELONE_MARKET_DATA_PROVIDER',
+);
 
 /**
  * The single provider MarketDataService actually depends on

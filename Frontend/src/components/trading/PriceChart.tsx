@@ -12,7 +12,16 @@ const STALE_THRESHOLD_MS = 10_000
 
 interface PriceChartProps {
   readonly history: readonly PricePoint[]
+  /** Socket.IO transport connectivity — NOT proof the broker market-data feed is live. See `authenticated`. */
   readonly isConnected: boolean
+  /**
+   * True only once the backend confirms its broker market-data connection
+   * has genuinely delivered a real tick (`MarketDataHealth.authenticated`).
+   * A connected socket with `authenticated: false` means the backend is
+   * still connecting/authenticating to the broker (or has lost that
+   * connection) — never shown as "Live".
+   */
+  readonly authenticated: boolean
   readonly entryPrice?: number | null
   readonly stopLoss?: number | null
   readonly currentStopLoss?: number | null
@@ -44,6 +53,7 @@ const PADDING = 12
 export function PriceChart({
   history,
   isConnected,
+  authenticated,
   entryPrice,
   stopLoss,
   currentStopLoss,
@@ -111,23 +121,27 @@ export function PriceChart({
       ? (change / firstPrice) * 100
       : null
 
-  // A connected stream that has gone quiet for a while is showing a stale
-  // last price, not a current one — `now` only ticks while that's even
-  // possible to detect (connected with at least one prior tick).
+  // An authenticated (genuinely live) stream that has gone quiet for a
+  // while is showing a stale last price, not a current one — `now` only
+  // ticks while that's even possible to detect. Deliberately keyed off
+  // `authenticated`, not `isConnected`: a socket can stay connected to this
+  // backend while the backend's own broker connection has dropped, in
+  // which case the price is already known-stale via `authenticated` alone,
+  // not merely time-since-last-tick.
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    if (!isConnected || history.length === 0) return
+    if (!authenticated || history.length === 0) return
     const interval = window.setInterval(() => setNow(Date.now()), 2_000)
     return () => window.clearInterval(interval)
-  }, [isConnected, history.length])
+  }, [authenticated, history.length])
   const isStale =
-    isConnected &&
-    latestTimestamp !== null &&
-    now - new Date(latestTimestamp).getTime() > STALE_THRESHOLD_MS
+    !authenticated ||
+    (latestTimestamp !== null &&
+      now - new Date(latestTimestamp).getTime() > STALE_THRESHOLD_MS)
 
-  // True while connected with no data yet — the one state this timeout
-  // should ever measure a continuous stretch of.
-  const isWaitingForFirstTick = isConnected && history.length === 0
+  // True while genuinely live with no data yet — the one state this
+  // timeout should ever measure a continuous stretch of.
+  const isWaitingForFirstTick = authenticated && history.length === 0
   const [trackedWaiting, setTrackedWaiting] = useState(isWaitingForFirstTick)
   const [timedOut, setTimedOut] = useState(false)
   // Reset synchronously during render (not in an effect body) the instant
@@ -165,7 +179,11 @@ export function PriceChart({
     return (
       <div className="rounded-xl border border-ink-200 p-4">
         <p className="mb-3 text-xs text-ink-500">
-          {isConnected ? 'Waiting for the first price tick…' : 'Connecting to live market data…'}
+          {!isConnected
+            ? 'Reconnecting…'
+            : authenticated
+              ? 'Waiting for the first price tick…'
+              : 'Connecting to live market data…'}
         </p>
         <SkeletonRows rows={3} />
       </div>
@@ -200,10 +218,12 @@ export function PriceChart({
   })
 
   const isLiveSource = sourceMode === 'LIVE'
-  // Connected but PAPER never says "Live" — that word is reserved for a
-  // real broker feed, so a simulated PAPER-mode price can never be mistaken
-  // for one. Staleness overrides both: a quiet-too-long connected stream is
-  // never shown as "current" regardless of source.
+  // "Live" is reserved for a genuinely authenticated real broker feed —
+  // never shown merely because the Socket.IO transport is connected
+  // (`isConnected`), and never for PAPER mode (simulated data). Staleness
+  // (which now folds in `!authenticated`, see above) overrides all of
+  // these: a quiet-too-long or de-authenticated stream is never shown as
+  // "current" regardless of source.
   const statusLabel = !isConnected
     ? 'Reconnecting…'
     : isStale

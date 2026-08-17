@@ -49,14 +49,14 @@ const TERMINAL_STATUSES: ReadonlySet<OrderStatus> = new Set([
  * or derived from an explicitly-set market price (setMarketPrice) plus the
  * fixed, disclosed adjustments in `PaperExecutionConfig` (slippage/partial-
  * fill/rejection thresholds — see that model's docstring) — never guessed,
- * never random. Must satisfy the exact same contract tests as DhanExecutor.
+ * never random. Must satisfy the exact same contract tests as AngelOneExecutor.
  *
  * Every public method is declared `async` even though nothing inside ever
  * awaits anything — that's deliberate: it guarantees a synchronous throw
  * (e.g. from assertValidRequest) becomes a REJECTED PROMISE, exactly like a
  * real network-backed executor. Without `async`, a thrown error would escape
  * synchronously at the call site instead of rejecting the returned promise,
- * which would make PaperExecutor behave differently from DhanExecutor
+ * which would make PaperExecutor behave differently from AngelOneExecutor
  * under `await`/`.catch()` — breaking Liskov substitutability.
  *
  * `marketPrices` is kept current by subscribing to the same

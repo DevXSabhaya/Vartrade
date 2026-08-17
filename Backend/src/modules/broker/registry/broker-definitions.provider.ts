@@ -1,6 +1,6 @@
 import { BROKER_AUTH } from '../broker-auth/broker-auth.constants';
 import type { IBrokerAuth } from '../broker-auth/interfaces/broker-auth.interface';
-import { DhanExecutor } from '../executors/dhan/dhan.executor';
+import { AngelOneExecutor } from '../executors/angelone/angelone.executor';
 import { BrokerId } from './models/broker-id.enum';
 import { BrokerCapability } from './models/broker-capability.enum';
 import { NO_FEATURE_FLAGS } from './models/broker-feature-flags.model';
@@ -9,12 +9,11 @@ import { PlaceholderBrokerAuth } from './placeholder/placeholder-broker-auth';
 import { PlaceholderBrokerExecutor } from './placeholder/placeholder-broker-executor';
 import { BROKER_DEFINITIONS } from './broker-registry.constants';
 
-/** Registry entries for the seven brokers that have no live adapter yet — one line each to add a real implementation later: swap the placeholder auth/executor pair for a real one and flip `isImplemented`. */
+/** Registry entries for the brokers that have no live adapter yet — one line each to add a real implementation later: swap the placeholder auth/executor pair for a real one and flip `isImplemented`. */
 const PLACEHOLDER_BROKERS: ReadonlyArray<{
   id: BrokerId;
   displayName: string;
 }> = [
-  { id: BrokerId.ANGEL_ONE, displayName: 'Angel One' },
   { id: BrokerId.UPSTOX, displayName: 'Upstox' },
   { id: BrokerId.ZERODHA, displayName: 'Zerodha' },
   { id: BrokerId.SHOONYA, displayName: 'Shoonya' },
@@ -42,14 +41,14 @@ function buildPlaceholderDefinition(
   };
 }
 
-function buildDhanDefinition(
+function buildAngelOneDefinition(
   brokerAuth: IBrokerAuth,
-  dhanExecutor: DhanExecutor,
+  angelOneExecutor: AngelOneExecutor,
 ): BrokerDefinition {
   return {
     metadata: {
-      id: BrokerId.DHAN,
-      displayName: 'Dhan',
+      id: BrokerId.ANGEL_ONE,
+      displayName: 'Angel One',
       capabilities: [
         BrokerCapability.EQUITY,
         BrokerCapability.FNO,
@@ -64,41 +63,48 @@ function buildDhanDefinition(
       isImplemented: true,
       credentialFields: [
         {
-          key: 'clientId',
-          label: 'Client ID',
+          key: 'clientCode',
+          label: 'Client code',
           type: 'text',
-          placeholder: 'e.g. 1000000132',
+          placeholder: 'e.g. A123456',
           helpText:
-            'Your DhanHQ trading account’s Client ID, shown on your Dhan profile page.',
+            'Your Angel One trading account login/client ID, shown on your Angel One profile.',
         },
         {
-          key: 'accessToken',
-          label: 'Access token',
+          key: 'password',
+          label: 'Password / PIN',
           type: 'password',
-          placeholder: 'Paste the token generated in the Dhan console',
+          placeholder: 'Your Angel One login password or PIN',
           helpText:
-            'Generated in the Dhan web console under My Profile → Access DhanHQ APIs. Valid for 24 hours; this app renews it automatically while connected. Stored encrypted and never shown again after saving.',
+            'The same password/PIN you use to log in to Angel One SmartAPI. Stored encrypted and never shown again after saving.',
+        },
+        {
+          key: 'totpSecret',
+          label: 'TOTP secret',
+          type: 'password',
+          placeholder: 'Base32 secret from the SmartAPI TOTP setup',
+          helpText:
+            'Generated when you enable TOTP-based login for SmartAPI in the Angel One developer console. Stored encrypted and never shown again after saving.',
         },
       ],
       connectionInstructions: [
-        'Log in to web.dhan.co and open My Profile.',
-        'Open the "Access DhanHQ APIs" section.',
-        'Copy your Client ID.',
-        'Generate a new access token and copy it — it is shown only once.',
-        'Enter both values below and click Save.',
+        'Log in to smartapi.angelone.in and open your API dashboard.',
+        'Create/copy your API key.',
+        'Enable TOTP-based login and note the TOTP secret shown once.',
+        'Enter your client code, password/PIN, and TOTP secret below and click Save.',
       ],
     },
     auth: brokerAuth,
-    executor: dhanExecutor,
+    executor: angelOneExecutor,
   };
 }
 
 export function buildBrokerDefinitions(
   brokerAuth: IBrokerAuth,
-  dhanExecutor: DhanExecutor,
+  angelOneExecutor: AngelOneExecutor,
 ): BrokerDefinition[] {
   return [
-    buildDhanDefinition(brokerAuth, dhanExecutor),
+    buildAngelOneDefinition(brokerAuth, angelOneExecutor),
     ...PLACEHOLDER_BROKERS.map(({ id, displayName }) =>
       buildPlaceholderDefinition(id, displayName),
     ),
@@ -107,9 +113,9 @@ export function buildBrokerDefinitions(
 
 export const BROKER_DEFINITIONS_PROVIDER = {
   provide: BROKER_DEFINITIONS,
-  inject: [BROKER_AUTH, DhanExecutor],
+  inject: [BROKER_AUTH, AngelOneExecutor],
   useFactory: (
     brokerAuth: IBrokerAuth,
-    dhanExecutor: DhanExecutor,
-  ): BrokerDefinition[] => buildBrokerDefinitions(brokerAuth, dhanExecutor),
+    angelOneExecutor: AngelOneExecutor,
+  ): BrokerDefinition[] => buildBrokerDefinitions(brokerAuth, angelOneExecutor),
 };

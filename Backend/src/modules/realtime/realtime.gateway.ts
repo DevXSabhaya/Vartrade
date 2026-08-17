@@ -23,6 +23,7 @@ import { PaperTradeOwnershipService } from '@modules/paper-trading/paper-trade-o
 import { MarketDataService } from '@modules/market-data/market-data.service';
 import { MarketDataInstrument } from '@modules/market-data/models/market-data-instrument.model';
 import { MarketPriceUpdatedEvent } from '@shared/events/market-price-updated.event';
+import { MarketDataStateChangedEvent } from '@modules/market-data/events/market-data-state-changed.event';
 import { TargetHitEvent } from '@modules/trading-engine/events/target-hit.event';
 import { StopLossHitEvent } from '@modules/trading-engine/events/stop-loss-hit.event';
 import { TradeExitedEvent } from '@modules/trading-engine/events/trade-exited.event';
@@ -101,10 +102,34 @@ export class RealtimeGateway
     this.eventBus.subscribe<MarketPriceUpdatedEvent>(
       MarketPriceUpdatedEvent.EVENT_NAME,
       (event) => {
+        // This event only ever fires from a genuinely processed, normalized
+        // tick (MarketDataService.handleTick) — never a fabricated or
+        // replayed price — so every broadcast here is a real live update.
+        // `isLive: true` distinguishes this from the one-time cached
+        // snapshot sent on subscribe (see handleSubscribeInstrument), which
+        // the frontend must NOT treat as a current live price.
         this.server.to(`instrument:${event.instrumentToken}`).emit('price', {
           instrumentToken: event.instrumentToken,
           price: event.price,
           timestamp: event.metadata.timestamp,
+          isLive: true,
+        });
+      },
+    );
+
+    // Broadcasts the full market-data connection state machine
+    // (CONNECTING/AUTHENTICATING/CONNECTED/LIVE/RECONNECTING/DISCONNECTED)
+    // to every connected client — a Socket.IO client being connected to
+    // THIS backend says nothing about whether the backend's own broker
+    // market-data connection is actually LIVE, so the frontend must key off
+    // this event (or the snapshot sent on `subscribe:instrument`), never
+    // Socket.IO's own connect/disconnect status.
+    this.eventBus.subscribe<MarketDataStateChangedEvent>(
+      MarketDataStateChangedEvent.EVENT_NAME,
+      (event) => {
+        this.server.emit('market-data:state', {
+          state: event.state,
+          authenticated: event.authenticated,
         });
       },
     );
@@ -259,6 +284,14 @@ export class RealtimeGateway
     // the *next* tick with no indication anything is wrong. Sent only to
     // this joining client, never broadcast to the whole room (already-
     // subscribed clients would otherwise see a duplicate/out-of-order tick).
+    //
+    // `isLive: false` — deliberately, always. This is a CACHED snapshot
+    // (`MarketDataService.getLastTick`'s "last known regardless of
+    // freshness" contract), not proof the connection is live right now.
+    // The frontend must never present this value as a current live price;
+    // it may only be shown as a stale/snapshot reference alongside the
+    // separately-broadcast `market-data:state` (see below and
+    // onModuleInit), never fabricated or upgraded to "live" on its own.
     const lastTick = this.marketDataService.getLastTick(
       payload.instrumentToken,
     );
@@ -267,8 +300,19 @@ export class RealtimeGateway
         instrumentToken: lastTick.instrumentToken,
         price: lastTick.lastPrice,
         timestamp: lastTick.timestamp,
+        isLive: false,
       });
     }
+
+    // Current market-data connection state, sent immediately so the
+    // frontend never has to wait for the next global state-change broadcast
+    // to know whether the snapshot above (or any price it's about to
+    // receive) is genuinely live.
+    const health = this.marketDataService.getHealth();
+    client.emit('market-data:state', {
+      state: health.state,
+      authenticated: health.authenticated,
+    });
 
     const tokens =
       this.socketInstrumentSubscriptions.get(client.id) ?? new Set();

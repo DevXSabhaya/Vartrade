@@ -95,9 +95,9 @@ function nextMonthlyExpiry(): Date {
  * no credentials, no network call. This is what lets `TRADING_MODE=PAPER`
  * (and `INSTRUMENT_MASTER_PROVIDER=MOCK`, the default) resolve natural
  * trading calls like "SENSEX 77200 CE" locally, since the real
- * `DhanInstrumentMasterProvider` requires a live broker download.
+ * `AngelOneInstrumentMasterProvider` requires a live broker download.
  * Selected purely by `INSTRUMENT_MASTER_PROVIDER` in `instrument-master.module.ts`,
- * mirroring `MarketDataModule`'s existing MOCK-vs-DHAN factory pattern.
+ * mirroring `MarketDataModule`'s existing MOCK-vs-ANGELONE factory pattern.
  */
 @Injectable()
 export class MockInstrumentMasterProvider implements IInstrumentMasterProvider {

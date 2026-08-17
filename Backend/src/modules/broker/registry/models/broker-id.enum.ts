@@ -5,7 +5,6 @@
  * registry/factory only ever look brokers up by this id.
  */
 export enum BrokerId {
-  DHAN = 'DHAN',
   ANGEL_ONE = 'ANGEL_ONE',
   UPSTOX = 'UPSTOX',
   ZERODHA = 'ZERODHA',

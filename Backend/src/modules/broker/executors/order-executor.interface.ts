@@ -5,7 +5,7 @@ import type { OrderResponse } from './models/order-response.model';
 
 /**
  * The Trading Engine depends only on this interface — never on PaperExecutor
- * or DhanExecutor directly, and never on any broker-specific detail. Adding
+ * or AngelOneExecutor directly, and never on any broker-specific detail. Adding
  * another broker later means writing one new class implementing this
  * interface; nothing else changes.
  *
@@ -16,7 +16,7 @@ import type { OrderResponse } from './models/order-response.model';
  * Live trades. This is what makes order routing per-account rather than a
  * single process-wide broker session — see `BrokerSessionManager`.
  *
- * PaperExecutor and DhanExecutor must be behaviorally interchangeable — both
+ * PaperExecutor and AngelOneExecutor must be behaviorally interchangeable — both
  * are run through the exact same contract test suite
  * (contract/order-executor.contract.ts).
  */

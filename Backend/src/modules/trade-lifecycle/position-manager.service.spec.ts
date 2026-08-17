@@ -4,7 +4,7 @@ import { TradingEngineService } from '@modules/trading-engine/trading-engine.ser
 import { TradeDirection } from '@modules/trading-engine/domain/trade-direction.enum';
 import type { IOrderExecutor } from '@modules/broker/executors/order-executor.interface';
 import type { PaperExecutor } from '@modules/broker/executors/paper.executor';
-import type { DhanExecutor } from '@modules/broker/executors/dhan/dhan.executor';
+import type { AngelOneExecutor } from '@modules/broker/executors/angelone/angelone.executor';
 import { PositionManager } from './position-manager.service';
 import { TradeExtensionStore } from './trade-extension.store';
 import { PnLService } from './pnl.service';
@@ -48,7 +48,7 @@ describe('PositionManager', () => {
     tradingEngineService = new TradingEngineService(
       eventBus,
       fakeOrderExecutor() as unknown as PaperExecutor,
-      fakeOrderExecutor() as unknown as DhanExecutor,
+      fakeOrderExecutor() as unknown as AngelOneExecutor,
       clock,
     );
     extensionRepository = new FakeTradeExtensionRepository();

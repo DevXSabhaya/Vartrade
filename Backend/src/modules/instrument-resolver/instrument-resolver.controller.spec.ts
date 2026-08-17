@@ -206,7 +206,7 @@ describe('InstrumentResolverController', () => {
       });
     });
 
-    it("classifies a real Dhan equity row (segment 'EQUITY') as instrumentType EQUITY — regression: this previously checked for 'EQ', an Angel One-era value Dhan never actually sends, silently misclassifying every equity as OTHER", () => {
+    it("classifies a normalized equity row (segment 'EQUITY') as instrumentType EQUITY", () => {
       const equity = new Instrument(
         'MOCK-RELIANCE',
         'NSE_EQ',

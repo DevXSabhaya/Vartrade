@@ -41,7 +41,7 @@ export class InstrumentDocumentSchema {
   precision!: number;
 
   /**
-   * Which provider this version's data came from — MOCK or DHAN. Optional
+   * Which provider this version's data came from — MOCK or ANGELONE. Optional
    * (absent on documents written before this field existed): treated as
    * "unknown/stale" by InstrumentMasterService's boot-time provenance check,
    * which triggers an immediate refresh rather than trusting a

@@ -39,7 +39,7 @@ export class AddBrokerAccountDto {
   /**
    * Broker-specific credential values, keyed by the field keys that
    * broker's `BrokerMetadata.credentialFields` declares (e.g. `clientId`/
-   * `accessToken` for Dhan) — never hardcoded to a fixed shape, since a
+   * `accessToken` for a given broker) — never hardcoded to a fixed shape, since a
    * future broker may need entirely different fields. Never logged or
    * echoed back; stored encrypted.
    */

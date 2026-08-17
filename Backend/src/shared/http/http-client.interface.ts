@@ -4,8 +4,8 @@ export interface HttpRequestOptions {
   body?: unknown;
   timeoutMs?: number;
   /**
-   * Defaults to `'json'`. DhanInstrumentMasterProvider downloads a CSV file
-   * (not JSON) from Dhan's instrument-master URL, so it opts into `'text'`
+   * Defaults to `'json'`. A broker's instrument-master provider may download a CSV file
+   * (not JSON) from its instrument-master URL, so it opts into `'text'`
    * to get the raw response body back verbatim instead of a failed
    * `JSON.parse`.
    */

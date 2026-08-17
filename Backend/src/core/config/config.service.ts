@@ -24,51 +24,48 @@ export class ConfigService {
     return this.nestConfigService.get('MONGODB_URI', { infer: true });
   }
 
-  get dhanClientId(): string {
-    return this.nestConfigService.get('DHAN_CLIENT_ID', { infer: true });
+  /** Angel One SmartAPI developer/API dashboard key. Never logged. */
+  get angelOneApiKey(): string {
+    return this.nestConfigService.get('ANGELONE_API_KEY', { infer: true });
+  }
+
+  /** Angel One trading/login client ID (clientcode). Never logged. */
+  get angelOneClientCode(): string {
+    return this.nestConfigService.get('ANGELONE_CLIENT_CODE', {
+      infer: true,
+    });
+  }
+
+  /** Angel One trading account login password/PIN. Never logged. */
+  get angelOnePassword(): string {
+    return this.nestConfigService.get('ANGELONE_PASSWORD', { infer: true });
+  }
+
+  /** Base32 TOTP secret for Angel One's SmartAPI TOTP login flow. Never logged. */
+  get angelOneTotpSecret(): string {
+    return this.nestConfigService.get('ANGELONE_TOTP_SECRET', {
+      infer: true,
+    });
   }
 
   /**
-   * Never required. Per DhanHQ's official v2 authentication docs
-   * (https://dhanhq.co/docs/v2/authentication/), `app_id`/`app_secret` are
-   * only used by the OAuth "consent" flow that *issues* an access token for
-   * a partner app — no REST/WebSocket call ever sends this value, and
-   * `env.validation.ts` deliberately does not require it even when
-   * TRADING_MODE=LIVE (the operator-generated-web-console-token flow this
-   * app uses needs only `dhanClientId` + `access-token`). Reserved purely
-   * for a future OAuth-consent-flow implementation.
+   * Documentation-only — Angel One's static-IP requirement applies to
+   * order/GTT execution, not login or market-data/WebSocket, and
+   * registration happens on Angel One's own dashboard. No runtime code path
+   * reads this value to make a network decision.
    */
-  get dhanApiKey(): string {
-    return this.nestConfigService.get('DHAN_API_KEY', { infer: true });
+  get angelOneStaticIp(): string {
+    return this.nestConfigService.get('ANGELONE_STATIC_IP', { infer: true });
   }
 
-  get dhanAccessToken(): string {
-    return this.nestConfigService.get('DHAN_ACCESS_TOKEN', { infer: true });
-  }
-
-  /** Dhan trading-account PIN — used only by DhanAuthService's automatic TOTP-based access-token generation. Never logged. */
-  get dhanClientPin(): string {
-    return this.nestConfigService.get('DHAN_CLIENT_PIN', { infer: true });
-  }
-
-  /** Base32 TOTP secret issued by Dhan's web console — used only by DhanAuthService. Never logged. */
-  get dhanTotpSecret(): string {
-    return this.nestConfigService.get('DHAN_TOTP_SECRET', { infer: true });
-  }
-
-  /** True only when both DHAN_CLIENT_PIN and DHAN_TOTP_SECRET are configured — the full automatic-auth path DhanAuthService needs. */
-  get hasDhanTotpAuthCredentials(): boolean {
+  /** True only when all 4 Angel One credential vars are configured. */
+  get hasAngelOneCredentials(): boolean {
     return (
-      this.dhanClientPin.trim() !== '' && this.dhanTotpSecret.trim() !== ''
+      this.angelOneApiKey.trim() !== '' &&
+      this.angelOneClientCode.trim() !== '' &&
+      this.angelOnePassword.trim() !== '' &&
+      this.angelOneTotpSecret.trim() !== ''
     );
-  }
-
-  get dhanRestUrl(): string {
-    return this.nestConfigService.get('DHAN_REST_URL', { infer: true });
-  }
-
-  get dhanWsUrl(): string {
-    return this.nestConfigService.get('DHAN_WS_URL', { infer: true });
   }
 
   get tokenEncryptionKey(): string {
@@ -85,21 +82,6 @@ export class ConfigService {
 
   get tradingMode(): EnvironmentVariables['TRADING_MODE'] {
     return this.nestConfigService.get('TRADING_MODE', { infer: true });
-  }
-
-  /**
-   * Presence only (non-empty strings) — not a placeholder/strength check
-   * (that already happened at boot in `env.validation.ts` if `TRADING_MODE`
-   * started as `LIVE`). Used by `TradingModeService` to give a clear,
-   * specific error when an operator tries to switch to LIVE at runtime on a
-   * deployment that only ever configured Paper — `BrokerSessionManager`
-   * would eventually fail anyway, but this catches the common case fast
-   * without an unnecessary network round trip.
-   */
-  get hasDhanCredentials(): boolean {
-    return (
-      this.dhanClientId.trim() !== '' && this.dhanAccessToken.trim() !== ''
-    );
   }
 
   get killSwitchEnabled(): boolean {

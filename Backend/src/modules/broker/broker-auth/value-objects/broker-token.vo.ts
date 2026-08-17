@@ -1,11 +1,8 @@
 import { inspect } from 'node:util';
 
 /**
- * DhanHQ issues a single access token used for both REST calls (the
- * `access-token` header) and the WebSocket live market feed (an auth query
- * param) — unlike Angel One's three-token model (jwt/refresh/feed), there is
- * only one secret to carry here. Same redaction discipline as
- * BrokerCredentials — the token must never leak via logging.
+ * Wraps the broker session's own access token (Angel One's JWT for
+ * account/order-execution auth) — never logged, never serialized in full.
  */
 export class BrokerToken {
   constructor(private readonly accessToken: string) {}

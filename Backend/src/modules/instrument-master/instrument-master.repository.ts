@@ -78,10 +78,11 @@ export class InstrumentMasterRepository implements IInstrumentRepository {
     };
   }
 
+  /** Defensively treats any legacy stored value (e.g. a pre-migration "DHAN" snapshot) that isn't a currently-valid source provider as unknown, rather than widening the type to accept it. */
   private toSourceProvider(
     value: string | undefined,
   ): InstrumentSourceProvider | null {
-    return value === 'MOCK' || value === 'DHAN' ? value : null;
+    return value === 'MOCK' || value === 'ANGELONE' ? value : null;
   }
 
   private async pruneOldVersions(): Promise<void> {

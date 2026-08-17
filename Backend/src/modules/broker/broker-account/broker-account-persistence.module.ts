@@ -11,7 +11,7 @@ import { BROKER_ACCOUNT_REPOSITORY } from './broker-account.constants';
  * Just the `BrokerAccount` Mongoose binding + `IBrokerAccountRepository`
  * provider, deliberately split out of `BrokerAccountModule` (which also
  * imports `BrokerRegistryModule`, in turn importing `ExecutorsModule`).
- * `DhanExecutor` (in `ExecutorsModule`) needs the repository directly, to
+ * `AngelOneExecutor` (in `ExecutorsModule`) needs the repository directly, to
  * read a specific account's own credentials for order placement — importing
  * `BrokerAccountModule` there would create a module cycle
  * (`ExecutorsModule` -> `BrokerAccountModule` -> `BrokerRegistryModule` ->

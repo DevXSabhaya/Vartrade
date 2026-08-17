@@ -1,7 +1,7 @@
 import type { IEventBus } from '@core/event-bus/event-bus.interface';
 import type { LoggerService } from '@core/logger/logger.service';
 import type { BrokerSessionManager } from '@modules/broker/broker-auth/broker-session-manager';
-import type { DhanAccountService } from '@modules/broker/broker-auth/dhan-account.service';
+import type { AngelOneAccountService } from '@modules/broker/broker-auth/angelone-account.service';
 import { BrokerRegistry } from '../registry/broker-registry.service';
 import { BrokerId } from '../registry/models/broker-id.enum';
 import { NO_FEATURE_FLAGS } from '../registry/models/broker-feature-flags.model';
@@ -36,8 +36,8 @@ function account(overrides: Partial<BrokerAccount> = {}): BrokerAccount {
   return {
     accountId: 'acc-1',
     userId: 'user-1',
-    brokerId: BrokerId.DHAN,
-    displayName: 'My Dhan',
+    brokerId: BrokerId.ANGEL_ONE,
+    displayName: 'My Angel One',
     isActive: false,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -56,8 +56,8 @@ describe('BrokerAccountService', () => {
       'reconnectWithToken' | 'logout' | 'getAuthState' | 'ensureSession'
     >
   >;
-  let dhanAccountService: jest.Mocked<
-    Pick<DhanAccountService, 'getAccountSummary'>
+  let angelOneAccountService: jest.Mocked<
+    Pick<AngelOneAccountService, 'getAccountSummary'>
   >;
   let eventBus: jest.Mocked<IEventBus>;
   let logger: jest.Mocked<
@@ -77,8 +77,8 @@ describe('BrokerAccountService', () => {
       delete: jest.fn().mockResolvedValue(undefined),
     };
     registry = new BrokerRegistry([
-      definition(BrokerId.DHAN, true),
-      definition(BrokerId.ANGEL_ONE, false),
+      definition(BrokerId.ANGEL_ONE, true),
+      definition(BrokerId.ZERODHA, false),
     ]);
     sessionManager = {
       reconnectWithToken: jest.fn(),
@@ -86,7 +86,7 @@ describe('BrokerAccountService', () => {
       getAuthState: jest.fn().mockReturnValue('DISCONNECTED'),
       ensureSession: jest.fn(),
     };
-    dhanAccountService = {
+    angelOneAccountService = {
       getAccountSummary: jest.fn(),
     };
     eventBus = {
@@ -105,7 +105,7 @@ describe('BrokerAccountService', () => {
       repository,
       registry,
       sessionManager as unknown as BrokerSessionManager,
-      dhanAccountService as unknown as DhanAccountService,
+      angelOneAccountService as unknown as AngelOneAccountService,
       eventBus,
       logger as unknown as LoggerService,
     );
@@ -115,14 +115,17 @@ describe('BrokerAccountService', () => {
     it('persists a new account and publishes an event', async () => {
       const created = await service.addAccount(
         'user-1',
-        BrokerId.DHAN,
-        'My Dhan',
+        BrokerId.ANGEL_ONE,
+        'My Angel One',
         { clientId: 'C1', accessToken: 'T1' },
       );
 
       expect(created.isActive).toBe(false);
       expect(repository.create).toHaveBeenCalledWith(
-        expect.objectContaining({ userId: 'user-1', brokerId: BrokerId.DHAN }),
+        expect.objectContaining({
+          userId: 'user-1',
+          brokerId: BrokerId.ANGEL_ONE,
+        }),
         { clientId: 'C1', accessToken: 'T1' },
       );
       expect(eventBus.publish).toHaveBeenCalled();
@@ -142,12 +145,12 @@ describe('BrokerAccountService', () => {
       let serviceWithFields: BrokerAccountService;
 
       beforeEach(() => {
-        const dhanDef = definition(BrokerId.DHAN, true);
+        const angelOneDef = definition(BrokerId.ANGEL_ONE, true);
         registryWithFields = new BrokerRegistry([
           {
-            ...dhanDef,
+            ...angelOneDef,
             metadata: {
-              ...dhanDef.metadata,
+              ...angelOneDef.metadata,
               credentialFields: [
                 { key: 'clientId', label: 'Client ID', type: 'text' },
                 { key: 'accessToken', label: 'Access token', type: 'password' },
@@ -159,7 +162,7 @@ describe('BrokerAccountService', () => {
           repository,
           registryWithFields,
           sessionManager as unknown as BrokerSessionManager,
-          dhanAccountService as unknown as DhanAccountService,
+          angelOneAccountService as unknown as AngelOneAccountService,
           eventBus,
           logger as unknown as LoggerService,
         );
@@ -167,28 +170,43 @@ describe('BrokerAccountService', () => {
 
       it('rejects credentials missing a declared required field', async () => {
         await expect(
-          serviceWithFields.addAccount('user-1', BrokerId.DHAN, 'My Dhan', {
-            clientId: 'C1',
-          }),
+          serviceWithFields.addAccount(
+            'user-1',
+            BrokerId.ANGEL_ONE,
+            'My Angel One',
+            {
+              clientId: 'C1',
+            },
+          ),
         ).rejects.toThrow(/accessToken/);
       });
 
       it('rejects an unknown credential field not declared by this broker', async () => {
         await expect(
-          serviceWithFields.addAccount('user-1', BrokerId.DHAN, 'My Dhan', {
-            clientId: 'C1',
-            accessToken: 'T1',
-            apiSecret: 'unexpected',
-          }),
+          serviceWithFields.addAccount(
+            'user-1',
+            BrokerId.ANGEL_ONE,
+            'My Angel One',
+            {
+              clientId: 'C1',
+              accessToken: 'T1',
+              apiSecret: 'unexpected',
+            },
+          ),
         ).rejects.toThrow(/apiSecret/);
       });
 
       it('accepts credentials matching exactly the declared fields', async () => {
         await expect(
-          serviceWithFields.addAccount('user-1', BrokerId.DHAN, 'My Dhan', {
-            clientId: 'C1',
-            accessToken: 'T1',
-          }),
+          serviceWithFields.addAccount(
+            'user-1',
+            BrokerId.ANGEL_ONE,
+            'My Angel One',
+            {
+              clientId: 'C1',
+              accessToken: 'T1',
+            },
+          ),
         ).resolves.toBeDefined();
       });
     });
@@ -227,7 +245,7 @@ describe('BrokerAccountService', () => {
 
     it('refuses to activate an account for a not-yet-implemented broker, without touching the session', async () => {
       repository.findById.mockResolvedValue(
-        account({ brokerId: BrokerId.ANGEL_ONE }),
+        account({ brokerId: BrokerId.ZERODHA }),
       );
 
       await expect(service.activate('user-1', 'acc-1')).rejects.toThrow(
@@ -372,7 +390,7 @@ describe('BrokerAccountService', () => {
 
     it('returns supported: false with every field null for a broker with no summary adapter, never a fake zero', async () => {
       repository.findById.mockResolvedValue(
-        account({ brokerId: BrokerId.ANGEL_ONE }),
+        account({ brokerId: BrokerId.ZERODHA }),
       );
 
       const result = await service.getAccountSummary('user-1', 'acc-1');
@@ -384,7 +402,7 @@ describe('BrokerAccountService', () => {
       expect(result.todaysRealizedPnl).toBeNull();
       expect(result.unrealizedPnl).toBeNull();
       expect(sessionManager.ensureSession).not.toHaveBeenCalled();
-      expect(dhanAccountService.getAccountSummary).not.toHaveBeenCalled();
+      expect(angelOneAccountService.getAccountSummary).not.toHaveBeenCalled();
     });
 
     it('surfaces a session-expired error rather than returning a fabricated summary', async () => {
@@ -396,10 +414,10 @@ describe('BrokerAccountService', () => {
       await expect(
         service.getAccountSummary('user-1', 'acc-1'),
       ).rejects.toThrow('No active broker session exists');
-      expect(dhanAccountService.getAccountSummary).not.toHaveBeenCalled();
+      expect(angelOneAccountService.getAccountSummary).not.toHaveBeenCalled();
     });
 
-    it('returns the real Dhan summary, tagged supported and with a fetch timestamp, for a connected Dhan account', async () => {
+    it('returns the real Angel One summary, tagged supported and with a fetch timestamp, for a connected Angel One account', async () => {
       repository.findById.mockResolvedValue(account({ isActive: true }));
       sessionManager.getAuthState.mockReturnValue('AUTHENTICATED');
       sessionManager.ensureSession.mockResolvedValue(
@@ -407,7 +425,7 @@ describe('BrokerAccountService', () => {
           ReturnType<BrokerSessionManager['ensureSession']>
         >,
       );
-      dhanAccountService.getAccountSummary.mockResolvedValue({
+      angelOneAccountService.getAccountSummary.mockResolvedValue({
         availableBalance: 50000,
         usedMargin: 10000,
         availableMargin: 40000,
@@ -429,7 +447,7 @@ describe('BrokerAccountService', () => {
     it('reports NOT_IMPLEMENTED for a placeholder broker regardless of isActive', () => {
       expect(
         service.getRuntimeStatus(
-          account({ brokerId: BrokerId.ANGEL_ONE, isActive: true }),
+          account({ brokerId: BrokerId.ZERODHA, isActive: true }),
         ),
       ).toBe('NOT_IMPLEMENTED');
     });

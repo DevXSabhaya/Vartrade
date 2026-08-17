@@ -13,8 +13,8 @@ function account(overrides: Partial<BrokerAccount> = {}): BrokerAccount {
   return {
     accountId: 'acc-1',
     userId: 'user-1',
-    brokerId: 'DHAN' as BrokerAccount['brokerId'],
-    displayName: 'My Dhan',
+    brokerId: 'ANGEL_ONE' as BrokerAccount['brokerId'],
+    displayName: 'My Angel One',
     isActive: false,
     createdAt: new Date(),
     updatedAt: new Date(),

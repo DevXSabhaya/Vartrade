@@ -38,8 +38,8 @@ interface AccountSessionState {
    * Single-flight guard for login()/refresh(), scoped per account. Without
    * this, two callers hitting the same account's expired session at nearly
    * the same time would each independently call the real broker auth
-   * endpoint — wasteful for login, actively dangerous for refresh (DhanHQ's
-   * RenewToken invalidates the token it's called with). Every concurrent
+   * endpoint — wasteful for login, and refresh always re-logs-in with a
+   * fresh TOTP anyway (see AngelOneBrokerAuth). Every concurrent
    * caller for *that account* now shares the exact same in-flight attempt;
    * a different account's concurrent auth is entirely independent.
    */
@@ -169,9 +169,9 @@ export class BrokerSessionManager implements OnModuleDestroy {
   }
 
   /**
-   * Manual reconnect flow: either an operator pasting a freshly
-   * console-generated Dhan access token, or a per-user `BrokerAccount`
-   * being activated (which supplies its own `clientId` so the resulting
+   * Manual reconnect flow: either an operator supplying an override token,
+   * or a per-user `BrokerAccount` being activated (which supplies its own
+   * `clientId` so the resulting
    * session is correctly attributed instead of falling back to any
    * env-configured one). Reuses the same per-account single-flight guard
    * as login()/refresh().

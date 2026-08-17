@@ -5,7 +5,7 @@ import { ConfigModule } from '@core/config/config.module';
 import { ConfigService } from '@core/config/config.service';
 import { HTTP_CLIENT } from '@shared/http/http-client.constants';
 import { FetchHttpClient } from '@shared/http/fetch-http-client';
-import { DhanInstrumentMasterProvider } from '@modules/broker/dhan/dhan-instrument-master.provider';
+import { AngelOneInstrumentMasterProvider } from '@modules/broker/angelone/angelone-instrument-master.provider';
 import {
   InstrumentDocumentSchema,
   InstrumentMongooseSchema,
@@ -16,14 +16,15 @@ import { InstrumentMasterService } from './instrument-master.service';
 import { MockInstrumentMasterProvider } from './providers/mock-instrument-master.provider';
 import {
   MOCK_INSTRUMENT_MASTER_PROVIDER,
-  DHAN_INSTRUMENT_MASTER_PROVIDER,
+  ANGELONE_INSTRUMENT_MASTER_PROVIDER,
   PRIMARY_INSTRUMENT_MASTER_PROVIDER,
   INSTRUMENT_REPOSITORY,
 } from './instrument-master.constants';
 import type { IInstrumentMasterProvider } from './interfaces/instrument-master-provider.interface';
+import { selectInstrumentMasterProvider } from './instrument-master-provider-selection.util';
 
 /**
- * Both MockInstrumentMasterProvider and DhanInstrumentMasterProvider are
+ * Both MockInstrumentMasterProvider and AngelOneInstrumentMasterProvider are
  * always constructed (ordinary Nest singletons); which one
  * `InstrumentMasterService` actually depends on is decided once, here, at
  * module-wiring time, from `ConfigService.instrumentMasterProvider` — never
@@ -42,31 +43,37 @@ import type { IInstrumentMasterProvider } from './interfaces/instrument-master-p
   providers: [
     { provide: HTTP_CLIENT, useClass: FetchHttpClient },
     MockInstrumentMasterProvider,
-    DhanInstrumentMasterProvider,
+    AngelOneInstrumentMasterProvider,
     {
       provide: MOCK_INSTRUMENT_MASTER_PROVIDER,
       useExisting: MockInstrumentMasterProvider,
     },
     {
-      provide: DHAN_INSTRUMENT_MASTER_PROVIDER,
-      useExisting: DhanInstrumentMasterProvider,
+      provide: ANGELONE_INSTRUMENT_MASTER_PROVIDER,
+      useExisting: AngelOneInstrumentMasterProvider,
     },
     {
       provide: PRIMARY_INSTRUMENT_MASTER_PROVIDER,
-      // Injected via the MOCK_/DHAN_ tokens, not the concrete classes
-      // directly — so a test's `.overrideProvider(MOCK_INSTRUMENT_MASTER_PROVIDER)`
-      // (or any future runtime rebinding) is actually observed here.
+      // Injected via the MOCK_/ANGELONE_ tokens, not the concrete classes
+      // directly — so a test's
+      // `.overrideProvider(MOCK_INSTRUMENT_MASTER_PROVIDER)` (or any future
+      // runtime rebinding) is actually observed here. Every branch is
+      // explicit — `ANGELONE` must never silently fall through to MOCK.
       inject: [
         ConfigService,
         MOCK_INSTRUMENT_MASTER_PROVIDER,
-        DHAN_INSTRUMENT_MASTER_PROVIDER,
+        ANGELONE_INSTRUMENT_MASTER_PROVIDER,
       ],
       useFactory: (
         configService: ConfigService,
         mock: IInstrumentMasterProvider,
-        dhan: IInstrumentMasterProvider,
+        angelOne: IInstrumentMasterProvider,
       ): IInstrumentMasterProvider =>
-        configService.instrumentMasterProvider === 'DHAN' ? dhan : mock,
+        selectInstrumentMasterProvider(
+          configService.instrumentMasterProvider,
+          mock,
+          angelOne,
+        ),
     },
     { provide: INSTRUMENT_REPOSITORY, useClass: InstrumentMasterRepository },
     InstrumentCache,

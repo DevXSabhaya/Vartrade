@@ -3,32 +3,32 @@ import { selectOrderExecutor } from './select-order-executor.util';
 
 describe('selectOrderExecutor', () => {
   const paperExecutor = { name: 'paper' } as unknown as IOrderExecutor;
-  const dhanExecutor = { name: 'dhan' } as unknown as IOrderExecutor;
+  const angelOneExecutor = { name: 'angelone' } as unknown as IOrderExecutor;
 
   it('selects PaperExecutor when TRADING_MODE is PAPER', () => {
     const selected = selectOrderExecutor(
       { tradingMode: 'PAPER' },
       paperExecutor,
-      dhanExecutor,
+      angelOneExecutor,
     );
     expect(selected).toBe(paperExecutor);
   });
 
-  it('selects DhanExecutor when TRADING_MODE is LIVE', () => {
+  it('selects AngelOneExecutor when TRADING_MODE is LIVE', () => {
     const selected = selectOrderExecutor(
       { tradingMode: 'LIVE' },
       paperExecutor,
-      dhanExecutor,
+      angelOneExecutor,
     );
-    expect(selected).toBe(dhanExecutor);
+    expect(selected).toBe(angelOneExecutor);
   });
 
-  it('never falls back to DhanExecutor unless LIVE is explicitly set', () => {
+  it('never falls back to AngelOneExecutor unless LIVE is explicitly set', () => {
     const selected = selectOrderExecutor(
       { tradingMode: 'PAPER' },
       paperExecutor,
-      dhanExecutor,
+      angelOneExecutor,
     );
-    expect(selected).not.toBe(dhanExecutor);
+    expect(selected).not.toBe(angelOneExecutor);
   });
 });

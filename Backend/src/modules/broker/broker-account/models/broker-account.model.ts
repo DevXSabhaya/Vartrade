@@ -16,10 +16,10 @@ export interface BrokerAccount {
 /**
  * Broker-specific secret material for a saved account, keyed by the field
  * keys that broker's `BrokerMetadata.credentialFields` declares (`clientId`/
- * `accessToken` for Dhan today). Deliberately opaque here — the repository
+ * `accessToken` for a given broker). Deliberately opaque here — the repository
  * only ever stores/retrieves this as an encrypted JSON blob; only the
  * broker-specific adapter boundary (e.g. `BrokerAccountService.activate`
- * reading `credentials.clientId`/`credentials.accessToken` for Dhan) ever
+ * reading `credentials.clientId`/`credentials.accessToken` for a given broker) ever
  * assumes specific keys.
  */
 export type BrokerAccountCredentials = Record<string, string>;

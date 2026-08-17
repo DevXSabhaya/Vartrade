@@ -11,7 +11,7 @@ import type { IBrokerAuth } from '../src/modules/broker/broker-auth/interfaces/b
 
 /**
  * Proves the Phase 2 pipeline end-to-end against real MongoDB WITHOUT ever
- * calling the real Dhan API: BROKER_AUTH is overridden with an in-memory
+ * calling the real Angel One API: BROKER_AUTH is overridden with an in-memory
  * stub, while everything downstream (BrokerSessionManager, the Event Bus,
  * AuditLogSubscriber, BrokerTokenRepository's encryption) is real.
  */
@@ -53,7 +53,7 @@ describe('Broker auth pipeline (e2e)', () => {
     await app.close();
   });
 
-  it('logs in without ever calling the real Dhan API', async () => {
+  it('logs in without ever calling the real Angel One API', async () => {
     const sessionManager = app.get(BrokerSessionManager);
 
     const session = await sessionManager.login(accountId);
@@ -66,7 +66,7 @@ describe('Broker auth pipeline (e2e)', () => {
     const brokerTokens = connection.collection('brokerTokens');
     const doc = await brokerTokens.findOne({
       userId: 'system',
-      broker: 'dhan',
+      broker: 'angelone',
     });
 
     expect(doc).not.toBeNull();
@@ -104,7 +104,7 @@ describe('Broker auth pipeline (e2e)', () => {
     const brokerTokens = connection.collection('brokerTokens');
     const doc = await brokerTokens.findOne({
       userId: 'system',
-      broker: 'dhan',
+      broker: 'angelone',
     });
     expect(doc).toBeNull();
 

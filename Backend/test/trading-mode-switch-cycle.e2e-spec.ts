@@ -5,7 +5,7 @@ import { BROKER_AUTH } from '../src/modules/broker/broker-auth/broker-auth.const
 import { MARKET_DATA_WEBSOCKET_CLIENT } from '../src/modules/market-data/providers/websocket-client.constants';
 import {
   MOCK_INSTRUMENT_MASTER_PROVIDER,
-  DHAN_INSTRUMENT_MASTER_PROVIDER,
+  ANGELONE_INSTRUMENT_MASTER_PROVIDER,
 } from '../src/modules/instrument-master/instrument-master.constants';
 import { TradingModeService } from '../src/modules/trading-mode/trading-mode.service';
 import { MarketDataService } from '../src/modules/market-data/market-data.service';
@@ -30,8 +30,8 @@ import type {
  * unlimited times, changes ONLY order-execution/broker-session state (Core
  * Architecture Principle #4), and never touches Market Data or Instrument
  * Master (Principles #1/#2/#5) — no reconnect, no provider swap, no cache
- * re-source. Only the network edges (Dhan REST auth and the market-data
- * WebSocket) are stubbed, since real Dhan credentials are never available in
+ * re-source. Only the network edges (Angel One REST auth and the market-data
+ * WebSocket) are stubbed, since real Angel One credentials are never available in
  * this environment.
  */
 describe('Trading mode switch cycle (e2e)', () => {
@@ -53,9 +53,13 @@ describe('Trading mode switch cycle (e2e)', () => {
     }
     const created = await brokerAccountService.addAccount(
       userId,
-      BrokerId.DHAN,
-      'E2E Dhan Account',
-      { clientId: 'E2E_SWITCH_CLIENT', accessToken: 'fake-token' },
+      BrokerId.ANGEL_ONE,
+      'E2E Angel One Account',
+      {
+        clientCode: 'E2E_SWITCH_CLIENT',
+        password: 'fake-password',
+        totpSecret: 'JBSWY3DPEHPK3PXP',
+      },
     );
     brokerAccountsByUser.set(userId, created.accountId);
     return created.accountId;
@@ -148,8 +152,8 @@ describe('Trading mode switch cycle (e2e)', () => {
       .useValue(wsClient)
       .overrideProvider(MOCK_INSTRUMENT_MASTER_PROVIDER)
       .useValue(stubInstrumentProvider('MOCK'))
-      .overrideProvider(DHAN_INSTRUMENT_MASTER_PROVIDER)
-      .useValue(stubInstrumentProvider('DHAN'))
+      .overrideProvider(ANGELONE_INSTRUMENT_MASTER_PROVIDER)
+      .useValue(stubInstrumentProvider('ANGELONE'))
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -190,7 +194,7 @@ describe('Trading mode switch cycle (e2e)', () => {
       .getCache()
       .findByToken('MOCK-TOKEN')
       ? 'MOCK-TOKEN'
-      : 'DHAN-TOKEN';
+      : 'ANGELONE-TOKEN';
 
     for (let i = 0; i < 12; i += 1) {
       const targetMode = i % 2 === 0 ? 'LIVE' : 'PAPER';
@@ -233,7 +237,7 @@ describe('Trading mode switch cycle (e2e)', () => {
 
     // In this test environment the fixed provider is MOCK (no real
     // WebSocket transport), so the WS client stub used only by
-    // DhanMarketDataProvider is never touched at all — itself further proof
+    // AngelOneMarketDataProvider is never touched at all — itself further proof
     // that mode switching never reaches into the market-data provider.
     expect(wsClient.connectCount).toBe(0);
     expect(wsClient.disconnectCount).toBe(0);

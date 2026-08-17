@@ -16,7 +16,7 @@ import type { IMarketDataProvider } from './interfaces/market-data-provider.inte
 import type { Tick } from './models/tick.model';
 import type { MarketDataInstrument } from './models/market-data-instrument.model';
 import { MarketDataConnectionState } from './models/market-data-connection-state.enum';
-import type { MarketDataProviderType } from './models/market-data-provider-type.enum';
+import { MarketDataProviderType } from './models/market-data-provider-type.enum';
 import type { MarketDataHealth } from './models/market-data-health.model';
 import type { ReconnectOptions } from './models/reconnect-options.model';
 import {
@@ -30,6 +30,7 @@ import {
   MarketDataConnectedEvent,
   MarketDataDisconnectedEvent,
   MarketDataReconnectingEvent,
+  MarketDataStateChangedEvent,
   SubscriptionAddedEvent,
   SubscriptionRemovedEvent,
   HeartbeatReceivedEvent,
@@ -181,9 +182,14 @@ export class MarketDataService implements OnModuleInit, OnModuleDestroy {
   getHealth(): MarketDataHealth {
     const now = this.clock.now();
     return {
+      provider: this.providerType.toLowerCase(),
       providerType: this.providerType,
       state: this.connectionState,
       connected: this.provider.isConnected(),
+      authenticated: this.isGenuinelyLive(),
+      lastTickAt: this.lastTickReceivedAt
+        ? this.lastTickReceivedAt.getTime()
+        : null,
       latencyMs:
         this.lastTickReceivedAt && this.lastTickTimestamp
           ? this.lastTickReceivedAt.getTime() - this.lastTickTimestamp.getTime()
@@ -193,6 +199,27 @@ export class MarketDataService implements OnModuleInit, OnModuleDestroy {
         : null,
       subscriptionsCount: this.subscriptionManager.count(),
     };
+  }
+
+  /**
+   * Whether the connection is genuinely delivering live data right now —
+   * NOT merely "transport open". Angel One exposes the finer-grained `LIVE`
+   * state (see `MarketDataConnectionState`) and requires it explicitly,
+   * since its own `CONNECTED` means "transport open, no tick parsed yet"
+   * and must never be reported as authenticated. Mock only ever reaches
+   * `CONNECTED`, but already does so exclusively once genuinely delivering
+   * data — see its own state-machine docstring — so `CONNECTED` alone is
+   * sufficient proof for it.
+   */
+  private isGenuinelyLive(): boolean {
+    return this.connectionState === this.genuinelyLiveState();
+  }
+
+  /** The single `MarketDataConnectionState` value that means "genuinely delivering live data" for the currently-active provider. */
+  private genuinelyLiveState(): MarketDataConnectionState {
+    return this.providerType === MarketDataProviderType.ANGELONE
+      ? MarketDataConnectionState.LIVE
+      : MarketDataConnectionState.CONNECTED;
   }
 
   private handleTick(tick: Tick): void {
@@ -225,7 +252,25 @@ export class MarketDataService implements OnModuleInit, OnModuleDestroy {
   private handleConnectionStateChange(state: MarketDataConnectionState): void {
     this.connectionState = state;
 
-    if (state === MarketDataConnectionState.CONNECTED) {
+    // Fires on every transition (including AUTHENTICATING and a
+    // transport-open-but-not-live CONNECTED) so RealtimeGateway can give
+    // the frontend the full state machine — never just a binary
+    // connected/disconnected signal that could be confused with Socket.IO's
+    // own connection status.
+    this.eventBus.publish(
+      new MarketDataStateChangedEvent(
+        this.providerType,
+        state,
+        state === this.genuinelyLiveState(),
+      ),
+    );
+
+    // Only the state that represents "genuinely live" for this provider
+    // (see isGenuinelyLive()) resets the reconnect backoff and publishes
+    // MarketDataConnectedEvent — a bare transport-level CONNECTED for a
+    // provider that also exposes LIVE (currently only Angel One) is NOT
+    // that signal.
+    if (state === this.genuinelyLiveState()) {
       this.reconnectEventCount = 0;
       this.lastHeartbeatAt = this.clock.now();
       this.eventBus.publish(new MarketDataConnectedEvent(this.providerType));

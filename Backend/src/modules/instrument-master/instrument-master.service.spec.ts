@@ -186,12 +186,12 @@ describe('InstrumentMasterService', () => {
     });
 
     it('triggers a corrective refresh when the restored backup came from a different source', async () => {
-      const dhanConfiguredService = new InstrumentMasterService(
+      const angelOneConfiguredService = new InstrumentMasterService(
         provider,
         repository,
         eventBus,
         cache,
-        { instrumentMasterProvider: 'DHAN' } as unknown as ConfigService,
+        { instrumentMasterProvider: 'ANGELONE' } as unknown as ConfigService,
       );
       repository.findLatestSnapshot.mockResolvedValue({
         version: 1,
@@ -201,7 +201,7 @@ describe('InstrumentMasterService', () => {
       });
       provider.fetchInstruments.mockResolvedValue([makeInstrument('FRESH')]);
 
-      await dhanConfiguredService.onModuleInit();
+      await angelOneConfiguredService.onModuleInit();
       await Promise.resolve();
 
       expect(provider.fetchInstruments).toHaveBeenCalledTimes(1);

@@ -1,4 +1,4 @@
 export enum MarketDataProviderType {
   MOCK = 'MOCK',
-  DHAN = 'DHAN',
+  ANGELONE = 'ANGELONE',
 }

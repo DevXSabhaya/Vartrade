@@ -27,11 +27,24 @@ function googleConfig(
   });
 }
 
+/** A minimal, valid Angel One SmartAPI credential set. */
+function angelOneConfig(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    ANGELONE_API_KEY: 'real-api-key',
+    ANGELONE_CLIENT_CODE: 'real-client-code',
+    ANGELONE_PASSWORD: 'real-password',
+    ANGELONE_TOTP_SECRET: 'real-totp-secret',
+    ...overrides,
+  };
+}
+
 describe('validateEnv', () => {
-  it('boots successfully in PAPER mode with no Dhan credentials set', () => {
+  it('boots successfully in PAPER mode with no Angel One credentials set', () => {
     const env = validateEnv(baseConfig({ TRADING_MODE: 'PAPER' }));
     expect(env.TRADING_MODE).toBe('PAPER');
-    expect(env.DHAN_CLIENT_ID).toBe('');
+    expect(env.ANGELONE_API_KEY).toBe('');
   });
 
   it('defaults to PAPER mode when TRADING_MODE is unset', () => {
@@ -39,28 +52,17 @@ describe('validateEnv', () => {
     expect(env.TRADING_MODE).toBe('PAPER');
   });
 
-  it('fails to boot in LIVE mode without Dhan credentials', () => {
+  it('fails to boot in LIVE mode without Angel One credentials', () => {
     expect(() => validateEnv(baseConfig({ TRADING_MODE: 'LIVE' }))).toThrow(
-      /DHAN_CLIENT_ID is required when TRADING_MODE=LIVE/,
+      /Missing required environment variable: ANGELONE_API_KEY/,
     );
   });
 
-  it('boots successfully in LIVE mode when all Dhan credentials are set', () => {
+  it('boots successfully in LIVE mode when all Angel One credentials are set', () => {
     const env = validateEnv(
-      baseConfig({
-        TRADING_MODE: 'LIVE',
-        DHAN_CLIENT_ID: 'client-id',
-        DHAN_API_KEY: 'api-key',
-        DHAN_ACCESS_TOKEN: 'access-token',
-      }),
+      baseConfig({ TRADING_MODE: 'LIVE', ...angelOneConfig() }),
     );
     expect(env.TRADING_MODE).toBe('LIVE');
-  });
-
-  it("defaults DHAN_REST_URL and DHAN_WS_URL to Dhan's documented v2 endpoints", () => {
-    const env = validateEnv(baseConfig());
-    expect(env.DHAN_REST_URL).toBe('https://api.dhan.co/v2');
-    expect(env.DHAN_WS_URL).toBe('wss://api-feed.dhan.co');
   });
 
   it('defaults INSTRUMENT_MASTER_PROVIDER to MOCK', () => {
@@ -71,10 +73,10 @@ describe('validateEnv', () => {
   it('rejects an invalid INSTRUMENT_MASTER_PROVIDER value', () => {
     expect(() =>
       validateEnv(baseConfig({ INSTRUMENT_MASTER_PROVIDER: 'NOT_REAL' })),
-    ).toThrow(/INSTRUMENT_MASTER_PROVIDER must be either MOCK or DHAN/);
+    ).toThrow(/INSTRUMENT_MASTER_PROVIDER must be either MOCK or ANGELONE/);
   });
 
-  it('defaults MARKET_DATA_PROVIDER and INSTRUMENT_MASTER_PROVIDER to DHAN in production, regardless of trading mode — Market Data is independent of Trading Mode, so a flat MOCK default would let a production Paper deployment silently chart off synthetic data', () => {
+  it('defaults MARKET_DATA_PROVIDER and INSTRUMENT_MASTER_PROVIDER to ANGELONE in production, regardless of trading mode — Market Data is independent of Trading Mode, so a flat MOCK default would let a production Paper deployment silently chart off synthetic data', () => {
     const env = validateEnv(
       googleConfig({
         NODE_ENV: 'production',
@@ -83,13 +85,11 @@ describe('validateEnv', () => {
         TOKEN_ENCRYPTION_KEY: 'a9Kd3Fh7Jm1Lp5Qs8Tv2Wy6Za0Bc4Ef8Gi1Kn5Or9Uq',
         MONGODB_URI: 'mongodb+srv://prod-cluster.example.com/trading-app',
         FRONTEND_URL: 'https://app.example.com',
-        DHAN_CLIENT_ID: 'client-id',
-        DHAN_API_KEY: 'api-key',
-        DHAN_ACCESS_TOKEN: 'access-token',
+        ...angelOneConfig(),
       }),
     );
-    expect(env.MARKET_DATA_PROVIDER).toBe('DHAN');
-    expect(env.INSTRUMENT_MASTER_PROVIDER).toBe('DHAN');
+    expect(env.MARKET_DATA_PROVIDER).toBe('ANGELONE');
+    expect(env.INSTRUMENT_MASTER_PROVIDER).toBe('ANGELONE');
   });
 
   it('still honors an explicit MOCK override in production (e.g. a rehearsal deployment)', () => {
@@ -109,12 +109,12 @@ describe('validateEnv', () => {
     expect(env.INSTRUMENT_MASTER_PROVIDER).toBe('MOCK');
   });
 
-  it('requires Dhan credentials outside LIVE mode when MARKET_DATA_PROVIDER=DHAN is explicitly set', () => {
+  it('requires Angel One credentials outside LIVE mode when MARKET_DATA_PROVIDER=ANGELONE is explicitly set', () => {
     expect(() =>
       validateEnv(
-        baseConfig({ TRADING_MODE: 'PAPER', MARKET_DATA_PROVIDER: 'DHAN' }),
+        baseConfig({ TRADING_MODE: 'PAPER', MARKET_DATA_PROVIDER: 'ANGELONE' }),
       ),
-    ).toThrow(/DHAN_CLIENT_ID is required/);
+    ).toThrow(/Missing required environment variable: ANGELONE_API_KEY/);
   });
 
   it('defaults EMAIL_PROVIDER to DEVELOPMENT and requires no Google credentials outside production', () => {
@@ -239,11 +239,9 @@ describe('validateEnv', () => {
           JWT_SECRET: 'a'.repeat(32),
           TOKEN_ENCRYPTION_KEY: 'a'.repeat(32),
           // Production always resolves Market Data/Instrument Master to
-          // DHAN (Core Architecture Principle #1/#5), so real Dhan
+          // ANGELONE (Core Architecture Principle #1/#5), so real Angel One
           // credentials are required in production even in Paper mode.
-          DHAN_CLIENT_ID: 'client-id',
-          DHAN_API_KEY: 'api-key',
-          DHAN_ACCESS_TOKEN: 'access-token',
+          ...angelOneConfig(),
         }),
       );
       expect(env.NODE_ENV).toBe('production');
@@ -303,9 +301,7 @@ describe('validateEnv', () => {
           TOKEN_ENCRYPTION_KEY: 'a9Kd3Fh7Jm1Lp5Qs8Tv2Wy6Za0Bc4Ef8Gi1Kn5Or9Uq',
           MONGODB_URI: 'mongodb+srv://prod-cluster.example.com/trading-app',
           FRONTEND_URL: 'https://app.example.com',
-          DHAN_CLIENT_ID: 'client-id',
-          DHAN_API_KEY: 'api-key',
-          DHAN_ACCESS_TOKEN: 'access-token',
+          ...angelOneConfig(),
         }),
       );
       expect(env.NODE_ENV).toBe('production');
@@ -372,43 +368,29 @@ describe('validateEnv', () => {
     function liveConfig(overrides: Record<string, unknown> = {}) {
       return baseConfig({
         TRADING_MODE: 'LIVE',
-        DHAN_CLIENT_ID: 'real-client-id-1000000132',
-        DHAN_API_KEY: 'real-api-key-abc123',
-        DHAN_ACCESS_TOKEN: 'real-access-token-xyz789',
+        ...angelOneConfig(),
         ...overrides,
       });
     }
 
-    it("rejects a placeholder DHAN_ACCESS_TOKEN (exactly this repo's own .env.example shape)", () => {
+    it("rejects a placeholder ANGELONE_API_KEY (exactly this repo's own .env.example shape)", () => {
+      expect(() =>
+        validateEnv(liveConfig({ ANGELONE_API_KEY: 'placeholder-api-key' })),
+      ).toThrow(/ANGELONE_API_KEY looks like a placeholder value/);
+    });
+
+    it('rejects a "changeme"-shaped ANGELONE_PASSWORD', () => {
+      expect(() =>
+        validateEnv(liveConfig({ ANGELONE_PASSWORD: 'changeme123' })),
+      ).toThrow(/ANGELONE_PASSWORD looks like a placeholder value/);
+    });
+
+    it('rejects a "your-..."-shaped ANGELONE_CLIENT_CODE', () => {
       expect(() =>
         validateEnv(
-          liveConfig({ DHAN_ACCESS_TOKEN: 'placeholder-access-token' }),
+          liveConfig({ ANGELONE_CLIENT_CODE: 'your-client-code-here' }),
         ),
-      ).toThrow(/DHAN_ACCESS_TOKEN looks like a placeholder value/);
-    });
-
-    it("never requires or validates DHAN_API_KEY — per DhanHQ's official docs it is only used by the OAuth consent flow, never by the operator-generated-web-token flow this app uses", () => {
-      expect(() =>
-        validateEnv(liveConfig({ DHAN_API_KEY: undefined })),
-      ).not.toThrow();
-
-      // Even a placeholder-shaped value must not be rejected, since this key
-      // is never actually validated.
-      expect(() =>
-        validateEnv(liveConfig({ DHAN_API_KEY: 'placeholder-api-key' })),
-      ).not.toThrow();
-    });
-
-    it('rejects a "changeme"-shaped DHAN_ACCESS_TOKEN', () => {
-      expect(() =>
-        validateEnv(liveConfig({ DHAN_ACCESS_TOKEN: 'changeme123' })),
-      ).toThrow(/DHAN_ACCESS_TOKEN looks like a placeholder value/);
-    });
-
-    it('rejects a "your-..."-shaped DHAN_CLIENT_ID', () => {
-      expect(() =>
-        validateEnv(liveConfig({ DHAN_CLIENT_ID: 'your-client-id-here' })),
-      ).toThrow(/DHAN_CLIENT_ID looks like a placeholder value/);
+      ).toThrow(/ANGELONE_CLIENT_CODE looks like a placeholder value/);
     });
 
     it('boots successfully in LIVE mode with real-looking credentials', () => {
@@ -421,10 +403,70 @@ describe('validateEnv', () => {
         validateEnv(
           liveConfig({
             NODE_ENV: 'development',
-            DHAN_ACCESS_TOKEN: 'placeholder-access-token',
+            ANGELONE_API_KEY: 'placeholder-api-key',
           }),
         ),
-      ).toThrow(/DHAN_ACCESS_TOKEN looks like a placeholder value/);
+      ).toThrow(/ANGELONE_API_KEY looks like a placeholder value/);
+    });
+  });
+
+  describe('Angel One SmartAPI credentials', () => {
+    it('boots successfully in PAPER/MOCK mode with no Angel One credentials set', () => {
+      const env = validateEnv(baseConfig());
+      expect(env.ANGELONE_API_KEY).toBe('');
+      expect(env.ANGELONE_CLIENT_CODE).toBe('');
+      expect(env.ANGELONE_PASSWORD).toBe('');
+      expect(env.ANGELONE_TOTP_SECRET).toBe('');
+    });
+
+    it('accepts ANGELONE as a valid MARKET_DATA_PROVIDER/INSTRUMENT_MASTER_PROVIDER value', () => {
+      const env = validateEnv(
+        baseConfig({
+          MARKET_DATA_PROVIDER: 'ANGELONE',
+          INSTRUMENT_MASTER_PROVIDER: 'ANGELONE',
+          ...angelOneConfig(),
+        }),
+      );
+      expect(env.MARKET_DATA_PROVIDER).toBe('ANGELONE');
+      expect(env.INSTRUMENT_MASTER_PROVIDER).toBe('ANGELONE');
+    });
+
+    it('fails to boot with MARKET_DATA_PROVIDER=ANGELONE and missing Angel One credentials, naming the exact missing variable without any secret value', () => {
+      expect(() =>
+        validateEnv(baseConfig({ MARKET_DATA_PROVIDER: 'ANGELONE' })),
+      ).toThrow(/Missing required environment variable: ANGELONE_API_KEY/);
+    });
+
+    it('rejects a placeholder-shaped Angel One credential', () => {
+      expect(() =>
+        validateEnv(
+          baseConfig({
+            MARKET_DATA_PROVIDER: 'ANGELONE',
+            ...angelOneConfig({ ANGELONE_API_KEY: 'your-api-key-here' }),
+          }),
+        ),
+      ).toThrow(/ANGELONE_API_KEY looks like a placeholder value/);
+    });
+
+    it('requires Angel One credentials for TRADING_MODE=LIVE — Angel One is the sole live executor', () => {
+      expect(() => validateEnv(baseConfig({ TRADING_MODE: 'LIVE' }))).toThrow(
+        /Missing required environment variable: ANGELONE_API_KEY/,
+      );
+    });
+  });
+
+  describe('.env.example / ANGELONE_STATIC_IP', () => {
+    it('never requires ANGELONE_STATIC_IP, even in LIVE mode', () => {
+      expect(() =>
+        validateEnv(baseConfig({ TRADING_MODE: 'LIVE', ...angelOneConfig() })),
+      ).not.toThrow();
+    });
+
+    it('passes through ANGELONE_STATIC_IP verbatim when provided, without validating it', () => {
+      const env = validateEnv(
+        baseConfig({ ANGELONE_STATIC_IP: '203.0.113.5' }),
+      );
+      expect(env.ANGELONE_STATIC_IP).toBe('203.0.113.5');
     });
   });
 });

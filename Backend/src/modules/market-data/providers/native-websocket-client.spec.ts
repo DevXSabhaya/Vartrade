@@ -85,7 +85,7 @@ describe('NativeWebSocketClient', () => {
     expect(received).toEqual(['hello']);
   });
 
-  it('passes binary frames through as ArrayBuffer, unmodified — DhanHQ ticks are binary', async () => {
+  it('passes binary frames through as ArrayBuffer, unmodified — Angel One ticks are binary', async () => {
     const client = new NativeWebSocketClient();
     const received: (string | ArrayBuffer)[] = [];
     client.onMessage((data) => received.push(data));

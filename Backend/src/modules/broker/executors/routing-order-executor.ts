@@ -5,11 +5,11 @@ import type { OrderModification } from './models/order-modification.model';
 import type { ExitRequest } from './models/exit-request.model';
 import type { OrderResponse } from './models/order-response.model';
 import { PaperExecutor } from './paper.executor';
-import { DhanExecutor } from './dhan/dhan.executor';
+import { AngelOneExecutor } from './angelone/angelone.executor';
 
 /**
  * The `ORDER_EXECUTOR` DI token's concrete implementation — resolves to
- * `DhanExecutor` when the caller supplies a real `accountId`, or
+ * `AngelOneExecutor` when the caller supplies a real `accountId`, or
  * `PaperExecutor` when it doesn't (`null`). This is the same signal
  * `TradingEngineService.executorFor` already keys on (a trade's own pinned
  * `brokerAccountId`, never a "deployment's current mode" — trading mode is
@@ -25,7 +25,7 @@ import { DhanExecutor } from './dhan/dhan.executor';
 export class RoutingOrderExecutor implements IOrderExecutor {
   constructor(
     private readonly paperExecutor: PaperExecutor,
-    private readonly dhanExecutor: DhanExecutor,
+    private readonly angelOneExecutor: AngelOneExecutor,
   ) {}
 
   placeEntryOrder(
@@ -74,6 +74,6 @@ export class RoutingOrderExecutor implements IOrderExecutor {
   }
 
   private current(accountId: string | null): IOrderExecutor {
-    return accountId ? this.dhanExecutor : this.paperExecutor;
+    return accountId ? this.angelOneExecutor : this.paperExecutor;
   }
 }

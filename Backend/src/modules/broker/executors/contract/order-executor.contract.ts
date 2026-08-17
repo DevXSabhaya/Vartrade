@@ -6,14 +6,14 @@ import type { OrderResponse } from '../models/order-response.model';
 
 /**
  * Each implementation's own test setup decides HOW to produce these two
- * preconditions (e.g. PaperExecutor uses queueNextFill(); DhanExecutor's
+ * preconditions (e.g. PaperExecutor uses queueNextFill(); AngelOneExecutor's
  * test wires its mocked HTTP client to respond accordingly) — the contract
  * only asserts on the resulting OBSERVABLE BEHAVIOR, which is exactly what
  * Liskov substitutability requires.
  */
 export interface OrderExecutorContractContext {
   executor: IOrderExecutor;
-  /** The account id every contract-test call routes through — `null` for PaperExecutor (no broker account), a fake id for DhanExecutor. */
+  /** The account id every contract-test call routes through — `null` for PaperExecutor (no broker account), a fake id for AngelOneExecutor. */
   accountId: string | null;
   /** Produces an order that ends up FILLED (or PARTIALLY_FILLED) immediately after placement. */
   placeFillableOrder(): Promise<OrderResponse>;
@@ -22,7 +22,7 @@ export interface OrderExecutorContractContext {
 }
 
 /**
- * Run against BOTH PaperExecutor and DhanExecutor. If either fails one of
+ * Run against BOTH PaperExecutor and AngelOneExecutor. If either fails one of
  * these, the two implementations are not truly interchangeable and the
  * Trading Engine (a later phase) could not safely depend on IOrderExecutor alone.
  */

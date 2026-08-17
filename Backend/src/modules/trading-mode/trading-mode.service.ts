@@ -74,7 +74,7 @@ export class TradingModeService {
    * - `LIVE`: requires `brokerAccountId` — an account this user actually
    *   owns, whose broker is implemented, and whose credentials pass a real
    *   authentication check right now (via `BrokerAccountService.reconnect`,
-   *   the same real Dhan validation the Broker Manager UI already uses — no
+   *   the same real Angel One validation the Broker Manager UI already uses — no
    *   faked success). A user with zero saved broker accounts gets the exact
    *   "connect a broker first" rejection, never a silent fallback.
    */

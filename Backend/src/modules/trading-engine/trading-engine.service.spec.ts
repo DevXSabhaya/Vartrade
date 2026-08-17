@@ -4,7 +4,7 @@ import type { IEventBus } from '@core/event-bus/event-bus.interface';
 import type { IClock } from '@shared/clock/clock.interface';
 import type { IOrderExecutor } from '@modules/broker/executors/order-executor.interface';
 import type { PaperExecutor } from '@modules/broker/executors/paper.executor';
-import type { DhanExecutor } from '@modules/broker/executors/dhan/dhan.executor';
+import type { AngelOneExecutor } from '@modules/broker/executors/angelone/angelone.executor';
 import type { OrderRequest } from '@modules/broker/executors/models/order-request.model';
 import type { ExitRequest } from '@modules/broker/executors/models/exit-request.model';
 import { OrderResponse } from '@modules/broker/executors/models/order-response.model';
@@ -151,7 +151,7 @@ describe('TradingEngineService', () => {
     service = new TradingEngineService(
       eventBus,
       executor as unknown as PaperExecutor,
-      executor as unknown as DhanExecutor,
+      executor as unknown as AngelOneExecutor,
       clock,
     );
   });
@@ -497,7 +497,7 @@ describe('TradingEngineService', () => {
       const freshService = new TradingEngineService(
         eventBus,
         executor as unknown as PaperExecutor,
-        executor as unknown as DhanExecutor,
+        executor as unknown as AngelOneExecutor,
         clock,
       );
 
@@ -523,7 +523,7 @@ describe('TradingEngineService', () => {
       const freshService = new TradingEngineService(
         eventBus,
         executor as unknown as PaperExecutor,
-        executor as unknown as DhanExecutor,
+        executor as unknown as AngelOneExecutor,
         clock,
       );
       publishSpy.mockClear();
@@ -615,7 +615,7 @@ describe('TradingEngineService', () => {
       const wiredService = new TradingEngineService(
         realBus,
         executor as unknown as PaperExecutor,
-        executor as unknown as DhanExecutor,
+        executor as unknown as AngelOneExecutor,
         clock,
       );
       const snapshot = wiredService.createTrade(tradeParams());
@@ -631,21 +631,21 @@ describe('TradingEngineService', () => {
 
   describe('per-trade executor routing', () => {
     let paperExecutor: FakeOrderExecutor;
-    let dhanExecutor: FakeOrderExecutor;
+    let angelOneExecutor: FakeOrderExecutor;
     let routingService: TradingEngineService;
 
     beforeEach(() => {
       paperExecutor = new FakeOrderExecutor();
-      dhanExecutor = new FakeOrderExecutor();
+      angelOneExecutor = new FakeOrderExecutor();
       routingService = new TradingEngineService(
         eventBus,
         paperExecutor as unknown as PaperExecutor,
-        dhanExecutor as unknown as DhanExecutor,
+        angelOneExecutor as unknown as AngelOneExecutor,
         clock,
       );
     });
 
-    it("routes a PAPER-mode trade's entry to PaperExecutor only, never DhanExecutor", async () => {
+    it("routes a PAPER-mode trade's entry to PaperExecutor only, never AngelOneExecutor", async () => {
       const snapshot = routingService.createTrade(
         tradeParams({ mode: 'PAPER', instrumentToken: 'TOKEN-PAPER' }),
       );
@@ -653,13 +653,13 @@ describe('TradingEngineService', () => {
       await routingService.handleMarketPriceUpdate('TOKEN-PAPER', 100);
 
       expect(paperExecutor.placeEntryOrderCalls).toHaveLength(1);
-      expect(dhanExecutor.placeEntryOrderCalls).toHaveLength(0);
+      expect(angelOneExecutor.placeEntryOrderCalls).toHaveLength(0);
       expect(routingService.getTrade(snapshot.id).state).toBe(
         TradeState.ACTIVE,
       );
     });
 
-    it("routes a LIVE-mode trade's entry to DhanExecutor only, never PaperExecutor", async () => {
+    it("routes a LIVE-mode trade's entry to AngelOneExecutor only, never PaperExecutor", async () => {
       const snapshot = routingService.createTrade(
         tradeParams({
           mode: 'LIVE',
@@ -670,7 +670,7 @@ describe('TradingEngineService', () => {
 
       await routingService.handleMarketPriceUpdate('TOKEN-LIVE', 100);
 
-      expect(dhanExecutor.placeEntryOrderCalls).toHaveLength(1);
+      expect(angelOneExecutor.placeEntryOrderCalls).toHaveLength(1);
       expect(paperExecutor.placeEntryOrderCalls).toHaveLength(0);
       expect(routingService.getTrade(snapshot.id).state).toBe(
         TradeState.ACTIVE,
@@ -693,18 +693,18 @@ describe('TradingEngineService', () => {
       await routingService.handleMarketPriceUpdate('TOKEN-B', 100);
 
       expect(paperExecutor.placeEntryOrderCalls).toHaveLength(1);
-      expect(dhanExecutor.placeEntryOrderCalls).toHaveLength(1);
+      expect(angelOneExecutor.placeEntryOrderCalls).toHaveLength(1);
 
       // Exit each — still must stay on its own originally-pinned executor.
       await routingService.requestFullExit(paperTrade.id, 110);
       await routingService.requestFullExit(liveTrade.id, 110);
 
       expect(paperExecutor.exitPositionCalls).toHaveLength(1);
-      expect(dhanExecutor.exitPositionCalls).toHaveLength(1);
+      expect(angelOneExecutor.exitPositionCalls).toHaveLength(1);
     });
 
-    it('cancelling a LIVE-mode trade before entry fills routes cancelOrder to DhanExecutor, not PaperExecutor', async () => {
-      dhanExecutor.nextEntryResponse = new OrderResponse(
+    it('cancelling a LIVE-mode trade before entry fills routes cancelOrder to AngelOneExecutor, not PaperExecutor', async () => {
+      angelOneExecutor.nextEntryResponse = new OrderResponse(
         'LIVE-PENDING-1',
         OrderStatus.OPEN,
         0,
@@ -725,7 +725,7 @@ describe('TradingEngineService', () => {
 
       await routingService.cancelTrade(snapshot.id, 'user requested');
 
-      expect(dhanExecutor.cancelOrderCalls).toHaveLength(1);
+      expect(angelOneExecutor.cancelOrderCalls).toHaveLength(1);
       expect(paperExecutor.cancelOrderCalls).toHaveLength(0);
     });
   });

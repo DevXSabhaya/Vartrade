@@ -4,7 +4,7 @@ import type { IEventBus } from '@core/event-bus/event-bus.interface';
 import { CLOCK } from '@shared/clock/clock.constants';
 import type { IClock } from '@shared/clock/clock.interface';
 import { PaperExecutor } from '@modules/broker/executors/paper.executor';
-import { DhanExecutor } from '@modules/broker/executors/dhan/dhan.executor';
+import { AngelOneExecutor } from '@modules/broker/executors/angelone/angelone.executor';
 import { selectOrderExecutor } from '@modules/broker/executors/select-order-executor.util';
 import type { IOrderExecutor } from '@modules/broker/executors/order-executor.interface';
 import { OrderRequest } from '@modules/broker/executors/models/order-request.model';
@@ -43,7 +43,7 @@ export class TradingEngineService {
   constructor(
     @Inject(EVENT_BUS) private readonly eventBus: IEventBus,
     private readonly paperExecutor: PaperExecutor,
-    private readonly dhanExecutor: DhanExecutor,
+    private readonly angelOneExecutor: AngelOneExecutor,
     @Inject(CLOCK) private readonly clock: IClock,
   ) {
     this.eventBus.subscribe<MarketPriceUpdatedEvent>(
@@ -336,7 +336,7 @@ export class TradingEngineService {
     return selectOrderExecutor(
       { tradingMode: trade.mode },
       this.paperExecutor,
-      this.dhanExecutor,
+      this.angelOneExecutor,
     );
   }
 

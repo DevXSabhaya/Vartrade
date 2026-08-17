@@ -2,8 +2,8 @@ import { Controller, Get, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '@modules/auth/guards/jwt-auth.guard';
 import { MarketDataService } from './market-data.service';
 import { MarketDataConnectionState } from './models/market-data-connection-state.enum';
-import { DhanAuthService } from './dhan-auth/dhan-auth.service';
-import type { DhanAuthHealth } from './dhan-auth/dhan-auth-health.model';
+import { AngelOneAuthService } from './angelone-auth/angelone-auth.service';
+import type { AngelOneAuthHealth } from './angelone-auth/angelone-auth-health.model';
 
 interface MarketDataSubscriptionSummary {
   readonly instrumentToken: string;
@@ -15,14 +15,22 @@ interface MarketDataSubscriptionSummary {
 
 interface MarketDataHealthResponseBody {
   readonly provider: string;
+  /**
+   * The full connection state machine
+   * (CONNECTING/AUTHENTICATING/CONNECTED/LIVE/RECONNECTING/DISCONNECTED) —
+   * the frontend must use THIS, not `websocketConnected` alone, to decide
+   * whether a price is genuinely live. A Socket.IO client being connected
+   * to this backend is an entirely different thing from the backend's own
+   * broker market-data connection being LIVE.
+   */
+  readonly state: MarketDataConnectionState;
   readonly websocketConnected: boolean;
   /**
-   * True only once real market data has actually been received and
-   * `MarketDataConnectionState` reached CONNECTED — never merely "the
-   * WebSocket transport opened." See `DhanMarketDataProvider.connect()`'s
-   * docstring: Dhan accepts the socket unconditionally and only rejects an
-   * invalid/expired token asynchronously, so a bare transport-level open
-   * is never treated as authenticated here either.
+   * True only once real market data has actually been received on the
+   * CURRENT connection — never merely "the WebSocket transport opened."
+   * For Angel One this means `state === LIVE` specifically; a bare
+   * transport-level CONNECTED is never treated as authenticated. See
+   * `MarketDataService.isGenuinelyLive()`.
    */
   readonly authenticated: boolean;
   readonly subscriptions: readonly MarketDataSubscriptionSummary[];
@@ -33,16 +41,17 @@ interface MarketDataHealthResponseBody {
   readonly latencyMs: number | null;
   readonly status: 'HEALTHY' | 'DEGRADED' | 'DISCONNECTED';
   /**
-   * DhanAuthService's own state — never the token itself. `connection` is
-   * derived from the same `authenticated` signal above (Dhan auth and the
-   * WS connection are inherently coupled: an auth failure always shows up
-   * as a disconnect), reported separately here for a clearer top-level
-   * "is Dhan auth actually the problem" signal on the frontend.
+   * AngelOneAuthService's own state — never the JWT/feed token themselves.
+   * A clear top-level "is Angel One auth actually the problem" signal,
+   * derived from the same `authenticated` signal above (Angel One auth and
+   * the WS connection are inherently coupled: an auth failure always shows
+   * up as a disconnect), reported separately here for a clearer top-level
+   * signal on the frontend.
    */
-  readonly dhanAuth: {
+  readonly angelOneAuth: {
     readonly connection: 'CONNECTED' | 'DISCONNECTED';
-    readonly credentialState: DhanAuthHealth['tokenStatus'];
-    readonly authMode: DhanAuthHealth['authMode'];
+    readonly sessionStatus: AngelOneAuthHealth['sessionStatus'];
+    readonly feedReceived: boolean;
     readonly configured: boolean;
   };
 }
@@ -61,7 +70,7 @@ interface MarketDataHealthResponseBody {
 export class MarketDataController {
   constructor(
     private readonly marketDataService: MarketDataService,
-    private readonly dhanAuthService: DhanAuthService,
+    private readonly angelOneAuthService: AngelOneAuthService,
   ) {}
 
   @Get('health')
@@ -91,15 +100,21 @@ export class MarketDataController {
       )
       .sort((a, b) => b.lastTickAt.localeCompare(a.lastTickAt))[0];
 
-    const authenticated = health.state === MarketDataConnectionState.CONNECTED;
+    // `health.authenticated` (not a bare `state === CONNECTED` check) is
+    // the source of truth — see MarketDataService.isGenuinelyLive()'s
+    // docstring: for a provider that exposes LIVE (Angel One), CONNECTED
+    // alone means "transport open, no tick yet" and must never be reported
+    // as authenticated/HEALTHY here.
+    const authenticated = health.authenticated;
     const status: MarketDataHealthResponseBody['status'] = authenticated
       ? 'HEALTHY'
-      : health.state === MarketDataConnectionState.RECONNECTING
-        ? 'DEGRADED'
-        : 'DISCONNECTED';
+      : health.state === MarketDataConnectionState.DISCONNECTED
+        ? 'DISCONNECTED'
+        : 'DEGRADED';
 
     return {
       provider: health.providerType,
+      state: health.state,
       websocketConnected: health.connected,
       authenticated,
       subscriptions,
@@ -109,18 +124,18 @@ export class MarketDataController {
       heartbeatAgeMs: health.heartbeatAgeMs,
       latencyMs: health.latencyMs,
       status,
-      dhanAuth: this.buildDhanAuthSummary(authenticated),
+      angelOneAuth: this.buildAngelOneAuthSummary(authenticated),
     };
   }
 
-  private buildDhanAuthSummary(
+  private buildAngelOneAuthSummary(
     authenticated: boolean,
-  ): MarketDataHealthResponseBody['dhanAuth'] {
-    const authHealth = this.dhanAuthService.getHealth();
+  ): MarketDataHealthResponseBody['angelOneAuth'] {
+    const authHealth = this.angelOneAuthService.getHealth();
     return {
       connection: authenticated ? 'CONNECTED' : 'DISCONNECTED',
-      credentialState: authHealth.tokenStatus,
-      authMode: authHealth.authMode,
+      sessionStatus: authHealth.sessionStatus,
+      feedReceived: authHealth.feedReceived,
       configured: authHealth.configured,
     };
   }

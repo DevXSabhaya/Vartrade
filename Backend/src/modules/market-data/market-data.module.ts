@@ -7,11 +7,10 @@ import { SystemClock } from '@shared/clock/system-clock';
 import { TIMER_SCHEDULER } from '@shared/scheduler/timer-scheduler.constants';
 import { NativeTimerScheduler } from '@shared/scheduler/native-timer-scheduler';
 import { MarketDataService } from './market-data.service';
-import { MarketDataCredentialProvider } from './market-data-credential.provider';
 import { SubscriptionManager } from './subscription/subscription-manager';
 import {
   MOCK_MARKET_DATA_PROVIDER,
-  DHAN_MARKET_DATA_PROVIDER,
+  ANGELONE_MARKET_DATA_PROVIDER,
   PRIMARY_MARKET_DATA_PROVIDER,
   MARKET_DATA_PROVIDER_TYPE,
   MARKET_DATA_RECONNECT_OPTIONS,
@@ -21,11 +20,13 @@ import { DEFAULT_RECONNECT_OPTIONS } from './models/reconnect-options.model';
 import { MockMarketDataProvider } from './providers/mock/mock-market-data.provider';
 import { MOCK_MARKET_DATA_OPTIONS } from './providers/mock/mock-market-data-provider.constants';
 import { DEFAULT_MOCK_PROVIDER_OPTIONS } from './providers/mock/mock-market-data-provider.options';
-import { DhanMarketDataProvider } from './providers/dhan/dhan-market-data.provider';
+import { AngelOneMarketDataProvider } from './providers/angelone/angelone-market-data.provider';
+import { ANGELONE_MARKET_DATA_WEBSOCKET_CLIENT } from './providers/angelone/angelone-market-data.constants';
+import { WsLibraryWebSocketClient } from './providers/ws-library-websocket-client';
 import { MARKET_DATA_WEBSOCKET_CLIENT } from './providers/websocket-client.constants';
 import { NativeWebSocketClient } from './providers/native-websocket-client';
 import type { IMarketDataProvider } from './interfaces/market-data-provider.interface';
-import { DhanAuthModule } from './dhan-auth/dhan-auth.module';
+import { AngelOneAuthModule } from './angelone-auth/angelone-auth.module';
 
 /**
  * The single owner of market data. Provider selection is fixed once, here,
@@ -33,16 +34,14 @@ import { DhanAuthModule } from './dhan-auth/dhan-auth.module';
  * from TradingModeService or any other trading-mode-aware signal, so Paper
  * and Live always observe the exact same feed (Core Architecture Principle
  * #1/#2/#5). This module has no dependency on any broker session or
- * per-user broker account (Principle #3): `MarketDataCredentialProvider`
- * uses only its own static env-configured credentials, so market data
- * connects and streams whether or not any user has ever connected a
- * broker.
+ * per-user broker account (Principle #3): `AngelOneAuthService` uses only
+ * its own static env-configured credentials, so market data connects and
+ * streams whether or not any user has ever connected a broker.
  */
 @Module({
-  imports: [AuthModule, DhanAuthModule],
+  imports: [AuthModule, AngelOneAuthModule],
   controllers: [MarketDataController],
   providers: [
-    MarketDataCredentialProvider,
     SubscriptionManager,
     MarketDataService,
     { provide: CLOCK, useClass: SystemClock },
@@ -53,36 +52,44 @@ import { DhanAuthModule } from './dhan-auth/dhan-auth.module';
     },
     { provide: MARKET_DATA_WEBSOCKET_CLIENT, useClass: NativeWebSocketClient },
     {
+      provide: ANGELONE_MARKET_DATA_WEBSOCKET_CLIENT,
+      useClass: WsLibraryWebSocketClient,
+    },
+    {
       provide: MARKET_DATA_RECONNECT_OPTIONS,
       useValue: DEFAULT_RECONNECT_OPTIONS,
     },
     MockMarketDataProvider,
-    DhanMarketDataProvider,
+    AngelOneMarketDataProvider,
     { provide: MOCK_MARKET_DATA_PROVIDER, useExisting: MockMarketDataProvider },
-    { provide: DHAN_MARKET_DATA_PROVIDER, useExisting: DhanMarketDataProvider },
+    {
+      provide: ANGELONE_MARKET_DATA_PROVIDER,
+      useExisting: AngelOneMarketDataProvider,
+    },
     {
       provide: PRIMARY_MARKET_DATA_PROVIDER,
-      // Injected via the MOCK_/DHAN_ tokens, not the concrete classes
-      // directly — so a test's `.overrideProvider(MOCK_MARKET_DATA_PROVIDER)`
-      // (or any future runtime rebinding) is actually observed here.
+      // Injected via the MOCK_/ANGELONE_ tokens, not the concrete classes
+      // directly — so a test's
+      // `.overrideProvider(MOCK_MARKET_DATA_PROVIDER)` (or any future
+      // runtime rebinding) is actually observed here.
       inject: [
         ConfigService,
         MOCK_MARKET_DATA_PROVIDER,
-        DHAN_MARKET_DATA_PROVIDER,
+        ANGELONE_MARKET_DATA_PROVIDER,
       ],
       useFactory: (
         configService: ConfigService,
         mock: IMarketDataProvider,
-        dhan: IMarketDataProvider,
+        angelOne: IMarketDataProvider,
       ): IMarketDataProvider =>
-        configService.marketDataProvider === 'DHAN' ? dhan : mock,
+        configService.marketDataProvider === 'ANGELONE' ? angelOne : mock,
     },
     {
       provide: MARKET_DATA_PROVIDER_TYPE,
       inject: [ConfigService],
       useFactory: (configService: ConfigService): MarketDataProviderType =>
-        configService.marketDataProvider === 'DHAN'
-          ? MarketDataProviderType.DHAN
+        configService.marketDataProvider === 'ANGELONE'
+          ? MarketDataProviderType.ANGELONE
           : MarketDataProviderType.MOCK,
     },
   ],

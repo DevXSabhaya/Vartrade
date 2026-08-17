@@ -32,8 +32,8 @@ function brokerAccount(overrides: Partial<BrokerAccount> = {}): BrokerAccount {
   return {
     accountId: 'acc-1',
     userId: 'u1',
-    brokerId: 'DHAN',
-    displayName: 'My Dhan',
+    brokerId: 'ANGEL_ONE',
+    displayName: 'My Angel One',
     isActive: true,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -152,7 +152,7 @@ describe('Account page', () => {
 
       await user.click(await screen.findByRole('button', { name: 'Live Trading' }))
       expect(screen.getByRole('dialog')).toBeInTheDocument()
-      expect(await screen.findByText('My Dhan')).toBeInTheDocument()
+      expect(await screen.findByText('My Angel One')).toBeInTheDocument()
       expect(configService.setTradingMode).not.toHaveBeenCalled()
 
       await user.click(screen.getByRole('button', { name: 'Confirm' }))
@@ -205,7 +205,7 @@ describe('Account page', () => {
       })
       renderWithProviders(<Account />, { initialEntries: ['/app/account'] })
 
-      expect(await screen.findByText('My Dhan')).toBeInTheDocument()
+      expect(await screen.findByText('My Angel One')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Change broker' })).toBeInTheDocument()
     })
   })

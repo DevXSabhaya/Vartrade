@@ -28,7 +28,7 @@ describe('FetchHttpClient', () => {
     expect(result).toEqual({ status: 200, body: [1, 2, 3] });
   });
 
-  it('returns the raw response text when responseType is "text" — e.g. Dhan\'s CSV instrument master', async () => {
+  it('returns the raw response text when responseType is "text" — e.g. a CSV instrument master', async () => {
     fetchSpy.mockResolvedValue(new Response('a,b,c\n1,2,3', { status: 200 }));
 
     const result = await client.request<string>(

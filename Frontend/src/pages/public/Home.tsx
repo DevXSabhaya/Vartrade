@@ -64,6 +64,7 @@ export default function Home() {
         title={`${branding.name} — Free Paper Trading Simulator`}
         description="Practice stock and options trading with a free paper trading simulator. Virtual balance, realistic order and risk mechanics, stop-loss, targets, and full trade history."
         path="/"
+        appendBrand={false}
         structuredData={{
           '@context': 'https://schema.org',
           '@type': 'WebApplication',

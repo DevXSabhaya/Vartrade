@@ -5,13 +5,13 @@
  * later means editing this file only.
  */
 export const branding = {
-  name: 'Vertrade',
-  legalName: 'Vertrade',
+  name: 'VerTrade',
+  legalName: 'VerTrade',
   tagline: 'Practice trading. Master the markets.',
   shortDescription:
-    'Vertrade is a free paper trading simulator for stocks and options — practice with virtual money and realistic order, risk, and P&L mechanics.',
+    'VerTrade is a free paper trading simulator for stocks and options — practice with virtual money and realistic order, risk, and P&L mechanics.',
   longDescription:
-    'Vertrade lets you practice trading stocks and options with a virtual balance, real order and risk-management mechanics, stop-loss and target management, and full trade history — with zero real-money risk.',
+    'VerTrade lets you practice trading stocks and options with a virtual balance, real order and risk-management mechanics, stop-loss and target management, and full trade history — with zero real-money risk.',
   domain: 'vertrade-omega.vercel.app',
   url: 'https://vertrade-omega.vercel.app',
   supportEmail: 'support@vertrade.app',

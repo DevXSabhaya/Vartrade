@@ -25,7 +25,7 @@ export default function Pricing() {
     <>
       <Seo
         title="Pricing — Free Paper Trading, Forever"
-        description="Paper trading on Vertrade is free. See what's included today and what premium tools are planned for the future — the core practice experience will always stay free."
+        description="Paper trading on VerTrade is free. See what's included today and what premium tools are planned for the future — the core practice experience will always stay free."
         path="/pricing"
       />
 

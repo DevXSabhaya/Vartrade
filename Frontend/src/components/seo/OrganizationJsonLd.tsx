@@ -21,7 +21,7 @@ export function OrganizationJsonLd() {
     '@context': 'https://schema.org',
     '@type': 'WebSite',
     name: branding.name,
-    url: branding.url,
+    url: `${branding.url}/`,
     description: branding.shortDescription,
   }
 
